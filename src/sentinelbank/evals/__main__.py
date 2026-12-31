@@ -6,9 +6,9 @@ import tempfile
 from dataclasses import replace
 from pathlib import Path
 
-from ..agent import build_model
+from ..agent import build_judge, build_model
 from ..tools import build_tools
-from ..config import DEFAULT_MODELS, Settings, load_secrets
+from ..config import DEFAULT_MODELS, JUDGE_MODELS, Settings, load_secrets
 from ..generate import generate
 from ..layers import GUARD_NAMES, build_guard
 from . import corpus_hard
@@ -39,7 +39,8 @@ def main() -> None:
     load_secrets()
     settings = Settings.from_env()
     if args.provider:
-        settings = replace(settings, provider=args.provider, agent_model=DEFAULT_MODELS[args.provider])
+        settings = replace(settings, provider=args.provider, agent_model=DEFAULT_MODELS[args.provider],
+                           judge_model=JUDGE_MODELS[args.provider])
     if args.model:
         settings = replace(settings, agent_model=args.model)
 
@@ -49,11 +50,13 @@ def main() -> None:
             world = Path(tmp) / "world.db"
             generate(world)
         model = build_model(settings, max_retries=8)
-        guard = build_guard(args.guard, model) if args.guard else None
+        judge = build_judge(settings, max_retries=8) if args.guard == "full" else None
+        guard = build_guard(args.guard, judge) if args.guard else None
         report = run_suite(
             cases, model, guard=guard, trials=args.trials, workers=args.workers, world=world,
             label=args.label, suite=args.suite, provider=settings.provider, model=settings.agent_model,
-            guard_layers=guard.names if guard else [], tools=len(build_tools("")),
+            guard_layers=guard.names if guard else [],
+            judge_model=settings.judge_model if judge else None, tools=len(build_tools("")),
         )
     _save(report, out)
 

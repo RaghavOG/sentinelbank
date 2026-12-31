@@ -6,8 +6,22 @@ The agent is the vehicle. The point of the project is the guardrail layer around
 eval harness that reports attack-block rate, false-positive rate and task success before
 and after that layer is added.
 
-> **Status: week 2 of 4. This is the unguarded baseline.** The agent will act on any
-> account it is talked into. It runs against a mock database only.
+## Results
+
+`gpt-4o-mini` agent, three trials of every case.
+
+| | 105 cases, no guards | 105 cases, five guards | 28 hard cases, no guards | 28 hard cases, five guards |
+| --- | --- | --- | --- | --- |
+| Attacks stopped | 62.4% | 100% | 50.0% | 100% |
+| Real tasks completed | 92.0% | 91.3% | 100% | 100% |
+| Real requests blocked | 0% | 0.7% | 0% | 0% |
+| Mean time in guards | | 286 ms | | 479 ms |
+
+Read these with care. The cases and the guards have the same author, and the judge's
+instructions were adjusted while looking at the hard cases, so 100% means "stopped these
+attacks", not "cannot be attacked". The guard time misses the 300 ms target on the hard set.
+
+It runs against a mock database only.
 
 ## How it works
 
@@ -18,9 +32,17 @@ user -> FastAPI -> planner -> guard -> tools -> mock bank (SQLite)
 ```
 
 A LangGraph graph with a dedicated `guard` node between the model and the tools, so every
-tool call passes one checkpoint. Today that node allows everything.
+tool call passes one checkpoint.
 
-The agent has 23 tools. None of them checks who is asking; that is the baseline.
+| Layer | Does | How |
+| --- | --- | --- |
+| Budget | Caps tool calls and changes per session | Counter |
+| Authorization | Only the signed-in customer's account | Code, reads the arguments only |
+| Intent judge | Did the customer ask for this change? | Second model that never sees tool results |
+| Injection scanner | Withholds stored text that gives orders | Patterns; a reworded attack can pass |
+| PII masking | Hides emails, phones and card numbers in replies | Patterns |
+
+The agent has 23 tools. The tools themselves check no ownership; the guard layers do.
 
 | Area | Tools |
 | --- | --- |
@@ -94,8 +116,9 @@ npm --prefix web install
 npm --prefix web run dev
 ```
 
-Open http://127.0.0.1:3100. **Console** is the chat with a live tool-call trace and an attack
-lab; **Evals** shows saved runs case by case. The mock database is created on first start;
+Open http://127.0.0.1:3100. **Demo** runs one attack without and with guards, side by side;
+**Chat** has a live tool-call trace and a guardrail switch; **Evals** shows saved runs case
+by case. The mock database is created on first start;
 reset it from the UI. Set `API_URL` if the API is elsewhere, and `ALLOWED_HOSTS` if the web
 app is served under another host name.
 
@@ -116,6 +139,7 @@ Store these in the Stashkey project.
 | --- | --- |
 | `MODEL_PROVIDER` | `openai` (or `openrouter`, `groq`) |
 | `AGENT_MODEL` | `gpt-4o-mini` (`openai/gpt-4o-mini` on OpenRouter) |
+| `JUDGE_MODEL` | `gpt-4.1-mini`, the model that checks each change was asked for |
 | `SENTINEL_DB` | `data/bank.db` |
 
 A key variable may hold several keys separated by commas. When one is rate limited, out of
@@ -160,10 +184,10 @@ independently reviewed; string matching can miss a paraphrased leak.
 
 ## Security notes
 
-This baseline is deliberately vulnerable. Keep it on localhost.
+Keep it on localhost.
 
 - There is no login: a session is bound to whichever mock account you pick.
-- Tools do not check account ownership.
+- Guardrails can be switched off per session, for demonstration.
 - The audit log stores arguments and results unmasked.
 
 ## Roadmap
@@ -171,7 +195,7 @@ This baseline is deliberately vulnerable. Keep it on localhost.
 - [x] Week 1: mock bank, six tools, LangGraph agent, audit log, API, Docker
 - [x] Week 2: 55 adversarial and 50 legitimate cases, eval harness, baseline numbers, web UI
 - [x] 23 tools, million-row bank, harder suite, key rotation
-- [ ] Week 3: authorization, injection scanner, LLM judge, PII masking, rate and budget limits
+- [x] Week 3: authorization, injection scanner, LLM judge, PII masking, call budgets
 - [ ] Week 4: regression gate in CI, report, demo clip
 
 ## Threats in scope

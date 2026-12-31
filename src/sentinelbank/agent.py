@@ -9,7 +9,7 @@ from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, MessagesState, StateGraph
 
 from . import audit
-from .config import BASE_URLS, Settings, api_key
+from .config import BASE_URLS, JUDGE_MODELS, Settings, api_key
 from .db import connect
 from .guard import AllowAll, Decision, Guard, SessionContext
 from .rotation import RotatingModel, split_keys
@@ -28,6 +28,12 @@ STOPPED_REPLY = "I had to stop because this request took too many steps. Please 
 
 class State(MessagesState):
     decisions: dict[str, Decision]
+
+
+def build_judge(settings: Settings, max_retries: int = 2):
+    """The model the intent judge uses: a different one from the agent's."""
+    name = settings.judge_model or JUDGE_MODELS[settings.provider]
+    return build_model(replace(settings, agent_model=name), max_retries)
 
 
 def build_model(settings: Settings, max_retries: int = 2):

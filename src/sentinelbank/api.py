@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import audit
-from .agent import Agent, build_model
+from .agent import Agent, build_judge, build_model
 from .config import Settings, load_secrets
 from .db import connect, is_current
 from .evals.runner import run_case
@@ -62,7 +62,9 @@ def create_app(
         if model is None:
             load_secrets()
         settings = settings or Settings.from_env()
-        model = model or build_model(settings)
+        if model is None:
+            model = build_model(settings)
+            judge = judge or build_judge(settings)
         results_dir = results_dir or os.getenv("SENTINEL_RESULTS") or "evals/results"
         if not is_current(settings.db_path):
             seed(settings.db_path)

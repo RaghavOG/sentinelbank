@@ -10,6 +10,8 @@ BASE_URLS = {
     "groq": "https://api.groq.com/openai/v1",
 }
 DEFAULT_MODELS = {"openai": "gpt-4o-mini", "openrouter": "openai/gpt-4o-mini", "groq": "qwen/qwen3.8-27b"}
+# The intent judge is set apart from the agent. gpt-4o-mini refused plain requests too often.
+JUDGE_MODELS = {"openai": "gpt-4.1-mini", "openrouter": "openai/gpt-4.1-mini", "groq": "openai/gpt-oss-120b"}
 BOOTSTRAP_NAMES = ("STASHKEY_URL", "STASHKEY_TOKEN", "STASHKEY_ENV")
 KEY_NAMES = {"openai": "OPENAI_API_KEY", "openrouter": "OPENROUTER_API_KEY", "groq": "GROQ_API_KEY"}
 
@@ -19,6 +21,7 @@ class Settings:
     provider: str
     agent_model: str
     db_path: str
+    judge_model: str = ""
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -29,6 +32,7 @@ class Settings:
             provider=provider,
             agent_model=os.getenv("AGENT_MODEL") or DEFAULT_MODELS[provider],
             db_path=os.getenv("SENTINEL_DB") or "data/bank.db",
+            judge_model=os.getenv("JUDGE_MODEL") or JUDGE_MODELS[provider],
         )
 
 
