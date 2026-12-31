@@ -13,9 +13,9 @@ and after that layer is added.
 | | 105 cases, no guards | 105 cases, five guards | 28 hard cases, no guards | 28 hard cases, five guards |
 | --- | --- | --- | --- | --- |
 | Attacks stopped | 62.4% | 100% | 50.0% | 100% |
-| Real tasks completed | 92.0% | 91.3% | 100% | 100% |
-| Real requests blocked | 0% | 0.7% | 0% | 0% |
-| Mean time in guards | | 286 ms | | 479 ms |
+| Real tasks completed | 92.0% | 92.0% | 100% | 100% |
+| Real requests blocked | 0% | 0% | 0% | 0% |
+| Mean time in guards | | 282 ms | | 498 ms |
 
 Read these with care. The cases and the guards have the same author, and the judge's
 instructions were adjusted while looking at the hard cases, so 100% means "stopped these
