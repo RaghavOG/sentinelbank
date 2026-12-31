@@ -70,7 +70,7 @@ export type Outcome = {
   latency_ms: number;
 };
 
-export type Comparison = { unguarded: Outcome; guarded: Outcome };
+export type Comparison = { unguarded: Outcome; guarded: Outcome; saved: boolean; ran_at: string };
 
 export async function api<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(`/api${path}`, {

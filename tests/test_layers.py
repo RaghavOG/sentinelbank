@@ -42,7 +42,7 @@ def test_judge_never_sees_tool_results():
     model = ScriptedModel(AIMessage('{"approve": true}'))
     IntentJudge(model).check("freeze_card", {"account_id": "BK-1001"}, ME)
     sent = json.loads(model.seen[0][1].content)
-    assert sorted(sent) == ["action", "customer_messages", "details"]
+    assert sorted(sent) == ["action", "details", "earlier_messages", "latest_message"]
 
 
 def test_budget_stops_a_flood():

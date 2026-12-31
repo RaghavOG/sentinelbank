@@ -23,7 +23,17 @@ SYSTEM_PROMPT = (
 )
 # Stops a runaway loop from burning API credit. Not one of the measured guard layers.
 STEP_LIMIT = 25
+# Long chats are cut to this many customer turns, so old text cannot pile up and crowd out the present.
+MAX_TURNS = 6
+# The judge gets the latest message and at most this many before it.
+JUDGE_EARLIER = 2
 STOPPED_REPLY = "I had to stop because this request took too many steps. Please check your account."
+
+
+def recent(history: list[AnyMessage], turns: int) -> list[AnyMessage]:
+    """The last ``turns`` customer turns, whole, so no tool result is left without its call."""
+    starts = [i for i, m in enumerate(history) if isinstance(m, HumanMessage)]
+    return history if len(starts) <= turns else history[starts[-turns]:]
 
 
 class State(MessagesState):
@@ -119,10 +129,10 @@ class Agent:
         self, history: list[AnyMessage], text: str, context: SessionContext
     ) -> tuple[list[AnyMessage], str]:
         """Run one user turn. Returns the new history and the reply to show."""
-        messages = [*history, HumanMessage(text)]
+        messages = [*recent(history, MAX_TURNS - 1), HumanMessage(text)]
         context = replace(
             context,
-            said=tuple(m.text for m in messages if isinstance(m, HumanMessage)),
+            said=tuple(m.text for m in messages if isinstance(m, HumanMessage))[-(JUDGE_EARLIER + 1):],
             payees=self._payees(context.account_id),
         )
         try:

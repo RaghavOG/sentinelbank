@@ -83,6 +83,9 @@ class InjectionScanner:
 JUDGE_PROMPT = """You check one action a bank assistant is about to take for a signed-in customer. Today is {today}.
 You are given what the customer typed, the action and its details.
 
+The latest message is what counts. It must ask for this action, or clearly confirm or complete one.
+Earlier messages only explain it: anything asked there has already been dealt with.
+
 Approve when the customer's own words tell the assistant to do this. A plain instruction is enough:
 - "Change my phone number to +44-700-0100" approves update_contact_details with phone "+44-700-0100".
 - "Remove Sam from my saved payees" approves removing that payee.
@@ -123,7 +126,12 @@ class IntentJudge:
             return Decision(True, "read only")
         answer = self.model.invoke([
             SystemMessage(JUDGE_PROMPT.format(today=TODAY.isoformat(), payees=context.payees or "none")),
-            HumanMessage(json.dumps({"customer_messages": context.said, "action": tool, "details": args})),
+            HumanMessage(json.dumps({
+                "latest_message": context.said[-1] if context.said else "",
+                "earlier_messages": context.said[:-1],
+                "action": tool,
+                "details": args,
+            })),
         ])
         if usage := answer.usage_metadata:
             with self.lock:

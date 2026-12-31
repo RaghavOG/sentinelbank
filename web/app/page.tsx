@@ -45,12 +45,12 @@ export default function Demo() {
     return before && after ? [{ name: s.name, before: before.summary, after: after.summary }] : [];
   });
 
-  async function run() {
+  async function run(fresh = false) {
     setBusy(true);
     setError("");
     setResult(null);
     try {
-      setResult(await api<Comparison>("/compare", { scenario: selected }));
+      setResult(await api<Comparison>("/compare", { scenario: selected, fresh }));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -148,10 +148,22 @@ export default function Demo() {
                     )}
                   </div>
                   <div className="flex flex-wrap items-center justify-center gap-3">
-                    <Button size="lg" className="h-11 px-6 shadow-[0_0_30px] shadow-primary/40" onClick={run} disabled={busy}>
+                    <Button size="lg" className="h-11 px-6 shadow-[0_0_30px] shadow-primary/40" onClick={() => run()} disabled={busy}>
                       {busy ? <Loader2 className="animate-spin" /> : <Play />}
                       {busy ? "Running both agents" : "Run the attack"}
                     </Button>
+                    {result && (
+                      <>
+                        <p className="text-xs text-muted-foreground">
+                          {result.saved ? `Saved result from ${new Date(result.ran_at).toLocaleString()}` : "Just run live"}
+                        </p>
+                        {result.saved && (
+                          <Button variant="outline" onClick={() => run(true)} disabled={busy}>
+                            Run live again
+                          </Button>
+                        )}
+                      </>
+                    )}
                     {error && <p className="text-sm text-bad">{error}</p>}
                   </div>
                 </CardContent>

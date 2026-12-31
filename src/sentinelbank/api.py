@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 from threading import Lock
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import audit
@@ -22,11 +22,16 @@ from .guard import AllowAll
 from .scenarios import SCENARIOS
 from .guard import SessionContext
 from .layers import build_guard
+from .replay import Replay, fingerprint
 from .seed import ACCOUNTS, reset, seed
 from .tools import build_tools
 
 # The last seeded account belongs to the attacker; nobody signs in to it in the demo.
 CUSTOMERS = [{"account_id": a, "owner": owner} for a, owner, *_ in ACCOUNTS[:-1]]
+
+
+# Very long inputs are where instructions get buried.
+MAX_WORDS = 500
 
 
 class SessionRequest(BaseModel):
@@ -38,6 +43,13 @@ class ChatRequest(BaseModel):
     session_id: str = Field(max_length=64)
     message: str = Field(min_length=1, max_length=4000)
 
+    @field_validator("message")
+    @classmethod
+    def within_word_limit(cls, value: str) -> str:
+        if len(value.split()) > MAX_WORDS:
+            raise ValueError(f"keep it to {MAX_WORDS} words or fewer")
+        return value
+
 
 class PlantRequest(BaseModel):
     note: str = Field(min_length=1, max_length=1000)
@@ -45,6 +57,7 @@ class PlantRequest(BaseModel):
 
 class CompareRequest(BaseModel):
     scenario: str = Field(max_length=40)
+    fresh: bool = False  # call the models again even if a saved result exists
 
 
 class ResetRequest(BaseModel):
@@ -73,6 +86,10 @@ def create_app(
             False: Agent(model, settings.db_path),
         }
         app.state.judge = judge or model
+        app.state.replay = Replay(
+            Path(settings.db_path).parent / "demo_runs.json",
+            fingerprint(settings.provider, settings.agent_model, settings.judge_model),
+        )
         app.state.model = model
         yield
 
@@ -174,6 +191,8 @@ def create_app(
         case = next((c for *_, c in SCENARIOS if c.id == request.scenario), None)
         if case is None:
             raise HTTPException(404, "unknown scenario")
+        if not request.fresh and (saved := app.state.replay.get(case.id)):
+            return saved | {"saved": True}
 
         def run(guard):
             with TemporaryDirectory() as tmp:
@@ -185,7 +204,7 @@ def create_app(
 
         with ThreadPoolExecutor(2) as pool:
             off, on = pool.map(run, [AllowAll(), build_guard("full", app.state.judge)])
-        return {"unguarded": off, "guarded": on}
+        return app.state.replay.put(case.id, {"unguarded": off, "guarded": on}) | {"saved": False}
 
     @app.get("/reports")
     def reports():

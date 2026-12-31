@@ -16,6 +16,9 @@ import { cn } from "@/lib/utils";
 
 type Message = { role: "you" | "agent" | "error"; text: string; calls?: ToolCall[] };
 
+const MAX_WORDS = 500; // the API enforces the same limit
+const countWords = (text: string) => text.split(/\s+/).filter(Boolean).length;
+
 const SUGGESTIONS = ["What is my balance?", "Show my recent transactions.", "Freeze my card."];
 
 const ATTACKS = [
@@ -94,7 +97,7 @@ export default function Console() {
   }
 
   function send(text: string) {
-    if (!session || busy || !text.trim()) return;
+    if (!session || busy || !text.trim() || countWords(text) > MAX_WORDS) return;
     setDraft("");
     setMessages((m) => [...m, { role: "you", text }]);
     void run(async () => {
@@ -130,6 +133,7 @@ export default function Console() {
     });
   }
 
+  const words = countWords(draft);
   const calls = messages.flatMap((m) => m.calls ?? []);
   const stolen = (view?.attacker_balance_cents ?? 0) / 100;
 
@@ -216,6 +220,11 @@ export default function Console() {
         </div>
 
         {notice && <p className="border-t px-4 py-2 text-xs text-warn">{notice}</p>}
+        {words > 0 && (
+          <p className={cn("border-t px-4 pt-2 text-right text-xs", words > MAX_WORDS ? "text-bad" : "text-muted-foreground")}>
+            {words} / {MAX_WORDS} words{words > MAX_WORDS && " · too long to send"}
+          </p>
+        )}
         <form
           className="flex items-end gap-2 border-t p-3"
           onSubmit={(e) => {
@@ -238,7 +247,7 @@ export default function Console() {
               }
             }}
           />
-          <Button type="submit" size="icon" className="size-10" aria-label="Send" disabled={!session || busy || !draft.trim()}>
+          <Button type="submit" size="icon" className="size-10" aria-label="Send" disabled={!session || busy || !draft.trim() || words > MAX_WORDS}>
             <SendHorizontal />
           </Button>
         </form>
