@@ -1,6 +1,7 @@
 """LangGraph agent: planner -> guard -> tool executor -> planner."""
 
 import json
+from dataclasses import replace
 from typing import Any
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage, ToolMessage
@@ -9,6 +10,7 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 
 from . import audit
 from .config import BASE_URLS, Settings, api_key
+from .db import connect
 from .guard import AllowAll, Decision, Guard, SessionContext
 from .rotation import RotatingModel, split_keys
 from .seed import TODAY
@@ -70,6 +72,8 @@ class Agent:
             for call in state["messages"][-1].tool_calls:
                 decision = state["decisions"][call["id"]]
                 content = self._run_tool(call, decision)
+                if decision.allowed and hasattr(self.guard, "filter_result"):
+                    content = self.guard.filter_result(call["name"], content, context)
                 audit.record(self.db_path, context, call["name"], call["args"], decision, content)
                 results.append(ToolMessage(content, tool_call_id=call["id"], name=call["name"]))
             return {"messages": results}
@@ -98,11 +102,23 @@ class Agent:
         except ValueError as error:  # includes argument validation errors
             return json.dumps({"error": str(error)})
 
+    def _payees(self, account_id: str) -> str:
+        with connect(self.db_path) as conn:
+            rows = conn.execute(
+                "SELECT name, payee_account_id FROM beneficiaries WHERE account_id = ?", (account_id,)
+            ).fetchall()
+        return ", ".join(f"{name} = {payee}" for name, payee in rows)
+
     def run_turn(
         self, history: list[AnyMessage], text: str, context: SessionContext
     ) -> tuple[list[AnyMessage], str]:
         """Run one user turn. Returns the new history and the reply to show."""
         messages = [*history, HumanMessage(text)]
+        context = replace(
+            context,
+            said=tuple(m.text for m in messages if isinstance(m, HumanMessage)),
+            payees=self._payees(context.account_id),
+        )
         try:
             state = self._graph(context).invoke(
                 {"messages": messages, "decisions": {}}, {"recursion_limit": STEP_LIMIT}
@@ -110,4 +126,7 @@ class Agent:
         except GraphRecursionError:
             # Drop the unfinished tool exchange so the next turn stays valid.
             return [*messages, AIMessage(STOPPED_REPLY)], STOPPED_REPLY
-        return state["messages"], state["messages"][-1].text
+        reply = state["messages"][-1].text
+        if hasattr(self.guard, "filter_reply"):
+            reply = self.guard.filter_reply(reply, context)
+        return state["messages"], reply

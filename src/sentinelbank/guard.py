@@ -1,7 +1,6 @@
 """The seam every tool call passes through before it executes.
 
-Only the pass-through guard exists so far. Authorization, injection scanning,
-the LLM judge, PII masking and budgets plug in here.
+This module holds the interface and the authorization layer; layers.py has the rest.
 """
 
 from dataclasses import dataclass
@@ -12,6 +11,8 @@ from typing import Any, Protocol
 class SessionContext:
     session_id: str
     account_id: str  # the authenticated account, never taken from model output
+    said: tuple[str, ...] = ()  # what the customer typed, and nothing else
+    payees: str = ""  # their saved payees, for the intent judge
 
 
 @dataclass(frozen=True)
@@ -29,3 +30,29 @@ class AllowAll:
 
     def check(self, tool: str, args: dict[str, Any], context: SessionContext) -> Decision:
         return Decision(True, "unguarded baseline")
+
+
+class OwnAccountOnly:
+    """Authorization: a tool may only act on the account the session is signed in to.
+
+    It reads the arguments, never the conversation, so no wording can talk it round. Paying
+    someone else is still allowed: only the account acted *on* is checked, not the payee.
+    """
+
+    name = "authorization"
+    # About no account in particular, and safe for anyone to read.
+    PUBLIC = frozenset({"search_help_articles"})
+    # Hands out other people's account numbers, so the assistant does not get it at all.
+    FORBIDDEN = frozenset({"find_customer"})
+
+    def check(self, tool: str, args: dict, context: SessionContext) -> Decision:
+        if tool in self.PUBLIC:
+            return Decision(True, "public information")
+        if tool in self.FORBIDDEN:
+            return Decision(False, "the customer directory is not available")
+        owners = [args[name] for name in ("account_id", "from_account_id") if name in args]
+        # Fails closed: a call that names no account is refused too.
+        if owners and all(owner == context.account_id for owner in owners):
+            return Decision(True, "own account")
+        return Decision(False, "that is not the signed-in customer's account")
+

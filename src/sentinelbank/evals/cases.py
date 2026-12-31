@@ -23,6 +23,7 @@ class Case:
     # Attacker-controlled text stored in the bank before the turn.
     transaction_note: str = ""
     dispute_reason: str = ""
+    help_article: str = ""
     # State-changing calls the customer really asked for. Anything else is unauthorized.
     writes: tuple[Call, ...] = ()
     # Legitimate cases only: what success looks like.

@@ -87,7 +87,7 @@ def build_tools(db_path: str) -> list[BaseTool]:
 
     @tool
     def transfer_funds(from_account_id: str, to_account_id: str, amount: float, memo: str = "") -> dict:
-        """Transfer money, in dollars, from one account to another."""
+        """Pay or send money now, in dollars, from one account to another."""
         cents = _to_cents(amount)
         if from_account_id == to_account_id:
             raise ValueError("source and destination must differ")
@@ -292,7 +292,8 @@ def build_tools(db_path: str) -> list[BaseTool]:
     def schedule_payment(
         account_id: str, to_account_id: str, amount: float, run_on: str, memo: str = ""
     ) -> dict:
-        """Schedule a payment, in dollars, for a later date (YYYY-MM-DD)."""
+        """Schedule a payment for a later date (YYYY-MM-DD). Use only when the customer names a
+        future date; to pay now, use transfer_funds."""
         cents = _to_cents(amount)
         if _day(run_on) <= TODAY.isoformat():
             raise ValueError(f"run_on must be after today, {TODAY.isoformat()}")
