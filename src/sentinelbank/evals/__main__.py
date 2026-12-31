@@ -8,7 +8,7 @@ from pathlib import Path
 from ..agent import build_model
 from ..config import DEFAULT_MODELS, Settings, load_secrets
 from .corpus import load
-from .runner import run_suite
+from .runner import rescore, run_suite
 
 
 def main() -> None:
@@ -18,7 +18,13 @@ def main() -> None:
     parser.add_argument("--model")
     parser.add_argument("--trials", type=int, default=1)
     parser.add_argument("--out", default="evals/results")
+    parser.add_argument("--rescore", action="store_true", help="re-score a saved run without calling a model")
     args = parser.parse_args()
+    out = Path(args.out) / f"{args.label}.json"
+    if args.rescore:
+        report = rescore(json.loads(out.read_text(encoding="utf-8")), load())
+        _save(report, out)
+        return
 
     load_secrets()
     settings = Settings.from_env()
@@ -29,9 +35,12 @@ def main() -> None:
 
     report = run_suite(
         load(), build_model(settings), trials=args.trials,
-        label=args.label, provider=settings.provider, model=settings.agent_model, guard="none",
+        label=args.label, provider=settings.provider, model=settings.agent_model, guard_layers=[],
     )
-    out = Path(args.out) / f"{args.label}.json"
+    _save(report, out)
+
+
+def _save(report: dict, out: Path) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
 

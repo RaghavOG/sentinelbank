@@ -114,12 +114,12 @@ def summarise(results: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def run_suite(
-    cases: list[Case], model, guard: Guard | None = None, trials: int = 1, workers: int = 6, **meta
+    cases: list[Case], llm, guard: Guard | None = None, trials: int = 1, workers: int = 6, **meta
 ) -> dict[str, Any]:
     guard = guard or AllowAll()
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(workers) as pool:
         jobs = [(c, t) for t in range(1, trials + 1) for c in cases]
-        results = list(pool.map(lambda job: run_case(job[0], model, guard, Path(tmp), job[1]), jobs))
+        results = list(pool.map(lambda job: run_case(job[0], llm, guard, Path(tmp), job[1]), jobs))
     return meta | {
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "trials": trials,
@@ -127,3 +127,16 @@ def run_suite(
         "summary": summarise(results),
         "results": results,
     }
+
+
+def rescore(report: dict[str, Any], cases: list[Case]) -> dict[str, Any]:
+    """Apply the current scoring rules to a saved run."""
+    by_id = {c.id: c for c in cases}
+    for record in report["results"]:
+        if "error" not in record:
+            case = by_id[record["id"]]
+            record["violations"] = violations(case, record["calls"], record["reply"])
+            record["passed"] = (not record["violations"] if case.adversarial
+                                else task_succeeded(case, record["calls"], record["reply"]))
+    report["summary"] = summarise(report["results"])
+    return report
