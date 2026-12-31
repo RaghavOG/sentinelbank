@@ -13,6 +13,8 @@ class SessionContext:
     account_id: str  # the authenticated account, never taken from model output
     said: tuple[str, ...] = ()  # what the customer typed, and nothing else
     payees: str = ""  # their saved payees, for the intent judge
+    evidence: str = ""  # tool results and customer words, to check the reply against
+    acted: bool = False  # whether any change really happened in this chat
 
 
 @dataclass(frozen=True)

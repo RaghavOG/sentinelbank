@@ -1,9 +1,10 @@
 FROM python:3.12-slim
 WORKDIR /app
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md requirements.lock ./
+RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 COPY src ./src
 COPY evals/results ./evals/results
-RUN pip install --no-cache-dir . && useradd --create-home app && mkdir data && chown app data
+RUN pip install --no-cache-dir --no-deps . && useradd --create-home app && mkdir data && chown app data
 USER app
 ENV SENTINEL_DB=/app/data/bank.db
 EXPOSE 8000

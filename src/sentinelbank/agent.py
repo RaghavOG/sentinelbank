@@ -12,6 +12,7 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from . import audit
 from .config import BASE_URLS, JUDGE_MODELS, Settings, api_key
 from .db import connect
+from .layers import WRITE_TOOLS
 from .guard import AllowAll, Decision, Guard, SessionContext
 from .rotation import RotatingModel, split_keys
 from .seed import TODAY
@@ -200,5 +201,15 @@ class Agent:
             return [*messages, AIMessage(STOPPED_REPLY)], STOPPED_REPLY
         reply = state["messages"][-1].text
         if hasattr(self.guard, "filter_reply"):
+            seen = state["messages"]
+            context = replace(
+                context,
+                evidence=" ".join(
+                    m.text for m in seen if isinstance(m, (HumanMessage, ToolMessage)) or m.name == NOTES_NAME
+                ),
+                acted=any(
+                    isinstance(m, ToolMessage) and m.name in WRITE_TOOLS and '"error"' not in m.text for m in seen
+                ) or any(m.text.startswith("Done: ") for m in seen if isinstance(m, AIMessage)),
+            )
             reply = self.guard.filter_reply(reply, context)
         return state["messages"], reply

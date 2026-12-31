@@ -89,7 +89,9 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   });
   if (!response.ok) {
     throw new Error(
-      response.status >= 500
+      response.status === 429
+        ? "Too many messages. Wait a minute and try again."
+        : response.status >= 500
         ? "The agent service is not responding. Is the API running on port 8100?"
         : `Request failed (${response.status})`,
     );

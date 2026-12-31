@@ -1,6 +1,6 @@
 "use client";
 
-import { FlaskConical, MessagesSquare, ShieldCheck, Swords } from "lucide-react";
+import { BookLock, FlaskConical, MessagesSquare, ShieldCheck, Swords } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -11,6 +11,7 @@ const LINKS = [
   { href: "/", label: "Demo", icon: Swords },
   { href: "/console", label: "Chat", icon: MessagesSquare },
   { href: "/evals", label: "Evals", icon: FlaskConical },
+  { href: "/security", label: "Security", icon: BookLock },
 ];
 
 export function Nav() {

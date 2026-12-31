@@ -13,6 +13,7 @@ from threading import Lock
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from .grounding import Grounding
 from .guard import Decision, OwnAccountOnly, SessionContext
 from .seed import TODAY
 
@@ -206,5 +207,5 @@ def build_guard(name: str, judge_model=None) -> Pipeline:
     if name == "authorization":
         return Pipeline([OwnAccountOnly()])
     return Pipeline([
-        Budget(), OwnAccountOnly(), InjectionScanner(), IntentJudge(judge_model), PiiMask()
+        Budget(), OwnAccountOnly(), InjectionScanner(), IntentJudge(judge_model), Grounding(), PiiMask()
     ])

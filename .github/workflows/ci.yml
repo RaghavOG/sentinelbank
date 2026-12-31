@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "0 3 * * 1" # weekly, so a newly published flaw is noticed without a push
 permissions:
   contents: read
 jobs:
@@ -13,8 +15,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e ".[dev]"
+      # Every package must match the hash in the lock file, so a swapped release cannot slip in.
+      - run: pip install --require-hashes -r requirements.lock
+      - run: pip install --no-deps -e .
       - run: pytest -q
+      # Fails the build if the committed red-team results fall below the bar.
+      - run: python -m sentinelbank.gate
+      - run: pip install pip-audit && pip-audit -r requirements.lock --require-hashes --disable-pip
   web:
     runs-on: ubuntu-latest
     defaults:
@@ -26,5 +33,6 @@ jobs:
         with:
           node-version: "24"
       - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
       - run: npm run build
       - run: npm run typecheck

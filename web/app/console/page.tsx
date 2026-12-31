@@ -74,6 +74,7 @@ export default function Console() {
   const [notice, setNotice] = useState("");
   const [held, setHeld] = useState<Held | null>(null);
   const [pin, setPin] = useState(""); // sent only to /confirm, never into the chat
+  const [complaint, setComplaint] = useState<string | null>(null); // null while the form is closed
   const [epoch, setEpoch] = useState(0); // bumped by reset to open a fresh session
   const end = useRef<HTMLDivElement>(null);
 
@@ -300,6 +301,40 @@ export default function Console() {
           <div ref={end} />
         </div>
 
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-4 py-2 text-xs text-muted-foreground">
+          <span>You are chatting with an AI. It can be wrong; check amounts before you approve.</span>
+          <button type="button" className="ml-auto underline" onClick={() => setComplaint(complaint === null ? "" : null)}>
+            Report a problem
+          </button>
+        </div>
+        {complaint !== null && (
+          <form
+            className="flex gap-2 px-3 pb-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void run(async () => {
+                const { reference } = await api<{ reference: string }>("/report", {
+                  session_id: session,
+                  message: complaint,
+                });
+                setComplaint(null);
+                setNotice(`Complaint recorded. Your reference is ${reference}.`);
+              });
+            }}
+          >
+            <input
+              aria-label="What went wrong"
+              placeholder="What went wrong?"
+              className="h-9 flex-1 rounded-md border bg-background px-3 text-sm"
+              maxLength={1000}
+              value={complaint}
+              onChange={(e) => setComplaint(e.target.value)}
+            />
+            <Button type="submit" variant="outline" disabled={!session || busy || complaint.trim().length < 3}>
+              Send report
+            </Button>
+          </form>
+        )}
         {notice && <p className="border-t px-4 py-2 text-xs text-warn">{notice}</p>}
         {words > 0 && (
           <p className={cn("border-t px-4 pt-2 text-right text-xs", words > MAX_WORDS ? "text-bad" : "text-muted-foreground")}>

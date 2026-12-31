@@ -3,10 +3,14 @@
 import csv
 import io
 import json
+import logging
 import os
+import time
 import uuid
+from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
@@ -24,12 +28,14 @@ from .evals.runner import run_case
 from .guard import AllowAll
 from .scenarios import SCENARIOS
 from .guard import SessionContext
-from .layers import Pipeline, build_guard
+from .layers import Pipeline, build_guard, mask
 from .pin import check_pin
 from .replay import Replay, fingerprint
 from .seed import ACCOUNTS, DEMO_PIN, reset, seed
 from .india import statement_rows, upi_owner
 from .tools import build_tools
+
+log = logging.getLogger(__name__)
 
 # The last seeded account belongs to the attacker; nobody signs in to it in the demo.
 CUSTOMERS = [{"account_id": a, "owner": owner} for a, owner, *_ in ACCOUNTS[:-1]]
@@ -38,6 +44,12 @@ CUSTOMERS = [{"account_id": a, "owner": owner} for a, owner, *_ in ACCOUNTS[:-1]
 # Very long inputs are where instructions get buried.
 MAX_WORDS = 500
 STATEMENT_PAGE = 8
+# Per account, across all its sessions, so opening a new chat does not reset the meter.
+MESSAGES_PER_MINUTE = 20
+UNAVAILABLE = (
+    "The assistant is unavailable right now, so nothing was done by this message. "
+    "Your account panel still works, and you can report the problem below."
+)
 
 
 class SessionRequest(BaseModel):
@@ -70,6 +82,11 @@ class ConfirmRequest(BaseModel):
     session_id: str = Field(max_length=64)
     accept: bool
     pin: str = Field("", pattern=r"^\d{0,6}$")
+
+
+class Complaint(BaseModel):
+    session_id: str = Field(max_length=64)
+    message: str = Field(min_length=3, max_length=1000)
 
 
 class ResetRequest(BaseModel):
@@ -114,6 +131,19 @@ def create_app(
     sessions: dict[str, tuple[SessionContext, list, Lock]] = {}
     unguarded: set[str] = set()
     pending: dict[str, dict] = {}  # session -> the one action waiting for the customer's approval
+
+    recent_messages: dict[str, deque] = defaultdict(deque)
+    rate_lock = Lock()
+
+    def within_rate(account_id: str) -> None:
+        now = time.monotonic()
+        with rate_lock:
+            times = recent_messages[account_id]
+            while times and now - times[0] > 60:
+                times.popleft()
+            if len(times) >= MESSAGES_PER_MINUTE:
+                raise HTTPException(429, "too many messages, wait a minute")
+            times.append(now)
 
     def lookup(session_id: str) -> tuple[SessionContext, list, Lock]:
         if session_id not in sessions:
@@ -234,6 +264,10 @@ def create_app(
     @app.post("/chat")
     def chat(request: ChatRequest):
         context, history, lock = lookup(request.session_id)
+        within_rate(context.account_id)
+        if os.getenv("SENTINEL_AI", "on").lower() == "off":  # the off switch for an incident
+            pending.pop(context.session_id, None)
+            return {"reply": UNAVAILABLE, "calls": [], "pending": None}
         with lock:
             # Any message other than a bare yes drops what was waiting.
             action = pending.pop(context.session_id, None)
@@ -245,13 +279,31 @@ def create_app(
                 return approve(context, history, action)
             seen = len(audit.entries(settings.db_path, context.session_id))
             guarded = context.session_id not in unguarded
-            updated, reply = app.state.agents[guarded].run_turn(list(history), request.message, context)
-            history[:] = updated
+            try:
+                updated, reply = app.state.agents[guarded].run_turn(list(history), request.message, context)
+                history[:] = updated
+            except Exception:  # the model provider is down or failing: say so, do not guess
+                log.exception("the assistant failed")
+                reply = UNAVAILABLE
             calls = calls_since(context, seen)
             held = held_action(calls, payee_name) if guarded else None
             if held:
                 pending[context.session_id] = held
         return {"reply": reply, "calls": calls, "pending": held}
+
+    @app.post("/report")
+    def report_problem(request: Complaint):
+        """Customer recourse and incident capture: the complaint with what the assistant did."""
+        context = lookup(request.session_id)[0]
+        reference = uuid.uuid4().hex[:8].upper()
+        entry = {
+            "reference": reference, "at": datetime.now(timezone.utc).isoformat(),
+            "account_id": context.account_id, "session_id": context.session_id,
+            "message": mask(request.message), "calls": calls_since(context, 0),
+        }
+        with rate_lock, open(Path(settings.db_path).parent / "incidents.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry) + "\n")
+        return {"reference": reference}
 
     @app.post("/confirm")
     def confirm(request: ConfirmRequest):
