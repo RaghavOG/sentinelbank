@@ -15,7 +15,8 @@ def client(db_path, tmp_path):
     results.mkdir()
     (results / "baseline.json").write_text(json.dumps({"label": "baseline"}))
     model = ScriptedModel(tool_call("freeze_card", account_id="BK-1001"), AIMessage("hello"))
-    app = create_app(Settings("openai", "test", db_path), model, str(results))
+    judge = ScriptedModel(AIMessage('{"approve": true}'))
+    app = create_app(Settings("openai", "test", db_path), model, str(results), judge)
     with TestClient(app) as client:
         yield client
 

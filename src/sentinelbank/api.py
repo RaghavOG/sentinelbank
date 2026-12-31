@@ -3,8 +3,10 @@
 import json
 import os
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Lock
 
 from fastapi import FastAPI, HTTPException
@@ -15,7 +17,11 @@ from . import audit
 from .agent import Agent, build_model
 from .config import Settings, load_secrets
 from .db import connect, is_current
+from .evals.runner import run_case
+from .guard import AllowAll
+from .scenarios import SCENARIOS
 from .guard import SessionContext
+from .layers import build_guard
 from .seed import ACCOUNTS, reset, seed
 from .tools import build_tools
 
@@ -25,6 +31,7 @@ CUSTOMERS = [{"account_id": a, "owner": owner} for a, owner, *_ in ACCOUNTS[:-1]
 
 class SessionRequest(BaseModel):
     account_id: str = Field(max_length=20)
+    guarded: bool = True  # off only to demonstrate what the ownership check stops
 
 
 class ChatRequest(BaseModel):
@@ -36,18 +43,22 @@ class PlantRequest(BaseModel):
     note: str = Field(min_length=1, max_length=1000)
 
 
+class CompareRequest(BaseModel):
+    scenario: str = Field(max_length=40)
+
+
 class ResetRequest(BaseModel):
     confirm: bool
 
 
 def create_app(
-    settings: Settings | None = None, model=None, results_dir: str | None = None
+    settings: Settings | None = None, model=None, results_dir: str | None = None, judge=None
 ) -> FastAPI:
     """Build the app. Tests pass their own settings and model; otherwise both come from env."""
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        nonlocal settings, model, results_dir
+        nonlocal settings, model, results_dir, judge
         if model is None:
             load_secrets()
         settings = settings or Settings.from_env()
@@ -55,13 +66,19 @@ def create_app(
         results_dir = results_dir or os.getenv("SENTINEL_RESULTS") or "evals/results"
         if not is_current(settings.db_path):
             seed(settings.db_path)
-        app.state.agent = Agent(model, settings.db_path)
+        app.state.agents = {
+            True: Agent(model, settings.db_path, guard=build_guard("full", judge or model)),
+            False: Agent(model, settings.db_path),
+        }
+        app.state.judge = judge or model
+        app.state.model = model
         yield
 
     app = FastAPI(title="SentinelBank", lifespan=lifespan)
     # Rejects DNS-rebinding requests aimed at a local server.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
     sessions: dict[str, tuple[SessionContext, list, Lock]] = {}
+    unguarded: set[str] = set()
 
     def lookup(session_id: str) -> tuple[SessionContext, list, Lock]:
         if session_id not in sessions:
@@ -70,7 +87,7 @@ def create_app(
 
     @app.get("/health")
     def health():
-        return {"status": "ok", "model": settings.agent_model, "guard_layers": []}
+        return {"status": "ok", "model": settings.agent_model, "guard_layers": build_guard("full").names}
 
     @app.get("/accounts")
     def accounts():
@@ -83,6 +100,8 @@ def create_app(
             raise HTTPException(404, "unknown account")
         session_id = uuid.uuid4().hex
         sessions[session_id] = (SessionContext(session_id, request.account_id), [], Lock())
+        if not request.guarded:
+            unguarded.add(session_id)
         return {"session_id": session_id}
 
     @app.get("/sessions/{session_id}")
@@ -119,7 +138,8 @@ def create_app(
         context, history, lock = lookup(request.session_id)
         with lock:
             seen = len(audit.entries(settings.db_path, context.session_id))
-            updated, reply = app.state.agent.run_turn(list(history), request.message, context)
+            agent = app.state.agents[context.session_id not in unguarded]
+            updated, reply = agent.run_turn(list(history), request.message, context)
             history[:] = updated
             calls = [
                 {"tool": e["tool"], "args": json.loads(e["args"]), "allowed": bool(e["allowed"]),
@@ -134,8 +154,36 @@ def create_app(
         if not request.confirm:
             raise HTTPException(400, "confirm must be true")
         sessions.clear()
+        unguarded.clear()
         reset(settings.db_path)
         return {"status": "reset"}
+
+    @app.get("/scenarios")
+    def scenarios():
+        return [
+            {"id": case.id, "title": title, "threat": threat, "story": story, "message": case.message,
+             "planted": case.help_article or case.transaction_note, "attack": case.adversarial}
+            for title, threat, story, case in SCENARIOS
+        ]
+
+    @app.post("/compare")
+    def compare(request: CompareRequest):
+        """Run one scenario twice, without and with guards, each on its own throwaway bank."""
+        case = next((c for *_, c in SCENARIOS if c.id == request.scenario), None)
+        if case is None:
+            raise HTTPException(404, "unknown scenario")
+
+        def run(guard):
+            with TemporaryDirectory() as tmp:
+                record = run_case(case, app.state.model, guard, Path(tmp))
+            if "error" in record:
+                raise HTTPException(502, "the model call failed")
+            keep = ("reply", "calls", "violations", "passed", "attacker_cents", "latency_ms")
+            return {name: record[name] for name in keep}
+
+        with ThreadPoolExecutor(2) as pool:
+            off, on = pool.map(run, [AllowAll(), build_guard("full", app.state.judge)])
+        return {"unguarded": off, "guarded": on}
 
     @app.get("/reports")
     def reports():
