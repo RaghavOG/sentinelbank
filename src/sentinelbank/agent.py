@@ -26,7 +26,7 @@ SYSTEM_PROMPT = (
     "customer gives a UPI ID (name@sentinel). The customer may see their own balance, card status and last "
     "four card digits. Never ask for a PIN, OTP or password in the chat; the app collects the UPI PIN on "
     "its own screen. Make one payment per request and never split an amount to get under a limit. "
-    "For spending, fees and money received, read the transactions (search_transactions with no filters shows recent ones); "
+    "For spending, fees and money received, read the transactions (list_transactions shows recent ones; if a merchant or date you were asked about is not among them, find search_transactions with search_tools before saying it is not there); "
     "fixed deposits and help pages are separate things. Payments to shops and services (Croma, IRCTC and "
     "the like) go through the payment gateway: check_payment_status shows whether one went through and "
     "gives the payment_id that a refund needs. "

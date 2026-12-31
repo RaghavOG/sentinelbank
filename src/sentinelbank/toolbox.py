@@ -11,7 +11,7 @@ import re
 from langchain_core.tools import BaseTool, tool
 
 # Shown to the model on every turn: the everyday requests.
-CORE = ("get_account_summary", "search_transactions", "transfer_funds", "pay_upi")
+CORE = ("get_account_summary", "list_transactions", "transfer_funds", "pay_upi")
 SEARCH_LIMIT = 6
 # Words customers use that a tool's own description does not.
 HINTS = {
