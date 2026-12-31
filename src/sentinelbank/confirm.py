@@ -46,7 +46,8 @@ def held_action(calls: list[dict], payee_name=None) -> dict | None:
             except (KeyError, TypeError, ValueError):
                 return None  # arguments too broken to show, so too broken to approve
             return {"tool": call["tool"], "args": call["args"], "summary": summary,
-                    "needs_pin": call["tool"] in MONEY_TOOLS}
+                    "needs_pin": call["tool"] in MONEY_TOOLS,
+                    "review": call["reason"].startswith("intent judge: unsure")}
     return None
 
 

@@ -1,13 +1,15 @@
 """HTTP API behind the web UI. Local use only: there is no real login."""
 
 import csv
+import hmac
 import io
 import json
 import logging
 import os
+import secrets
 import time
 import uuid
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -15,7 +17,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
 
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -46,6 +49,10 @@ MAX_WORDS = 500
 STATEMENT_PAGE = 8
 # Per account, across all its sessions, so opening a new chat does not reset the meter.
 MESSAGES_PER_MINUTE = 20
+COOKIE = "sentinel_session"
+LOGIN_ATTEMPTS_PER_MINUTE = 5
+# Anything that spends model calls or shows account data needs a sign-in.
+PROTECTED = ("/accounts", "/sessions", "/chat", "/confirm", "/reset", "/report", "/compare", "/metrics")
 UNAVAILABLE = (
     "The assistant is unavailable right now, so nothing was done by this message. "
     "Your account panel still works, and you can report the problem below."
@@ -89,6 +96,11 @@ class Complaint(BaseModel):
     message: str = Field(min_length=3, max_length=1000)
 
 
+class Login(BaseModel):
+    username: str = Field(max_length=64)
+    password: str = Field(max_length=200)
+
+
 class ResetRequest(BaseModel):
     confirm: bool
 
@@ -110,6 +122,15 @@ def create_app(
         results_dir = results_dir or os.getenv("SENTINEL_RESULTS") or "evals/results"
         if not is_current(settings.db_path):
             seed(settings.db_path)
+        audit.purge(settings.db_path, int(os.getenv("SENTINEL_RETENTION_DAYS", "90")))
+        if os.getenv("SENTINEL_LOGIN", "on").lower() != "off":
+            app.state.username = os.getenv("SENTINEL_USER") or "demo"
+            app.state.password = os.getenv("SENTINEL_PASSWORD")
+            if not app.state.password:  # never fall back to a guessable one
+                app.state.password = secrets.token_urlsafe(9)
+                note = Path(settings.db_path).parent / "login.txt"
+                note.write_text(f"username: {app.state.username}\npassword: {app.state.password}\n", encoding="utf-8")
+                log.warning("SENTINEL_PASSWORD is not set; a one-off login is in %s", note)
         app.state.agents = {
             True: Agent(
                 model, settings.db_path,
@@ -128,6 +149,49 @@ def create_app(
     app = FastAPI(title="SentinelBank", lifespan=lifespan)
     # Rejects DNS-rebinding requests aimed at a local server.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
+    app.state.password = None
+    signed_in: set[str] = set()
+    attempts: deque = deque()
+
+    @app.middleware("http")
+    async def require_login(request: Request, call_next):
+        path = request.url.path  # whole segments only, so /report does not also cover /reports
+        protected = any(path == p or path.startswith(p + "/") for p in PROTECTED)
+        if app.state.password and protected and request.cookies.get(COOKIE) not in signed_in:
+            return JSONResponse({"detail": "sign in first"}, status_code=401)
+        return await call_next(request)
+
+    @app.post("/login")
+    def login(body: Login, response: Response):
+        now = time.monotonic()
+        while attempts and now - attempts[0] > 60:
+            attempts.popleft()
+        if len(attempts) >= LOGIN_ATTEMPTS_PER_MINUTE:
+            raise HTTPException(429, "too many attempts, wait a minute")
+        ok = app.state.password and hmac.compare_digest(body.password.encode(), app.state.password.encode())
+        if not (ok and hmac.compare_digest(body.username.encode(), app.state.username.encode())):
+            attempts.append(now)
+            raise HTTPException(403, "wrong username or password")
+        token = secrets.token_urlsafe(32)
+        signed_in.add(token)
+        response.set_cookie(
+            COOKIE, token, max_age=8 * 3600, httponly=True, samesite="strict",
+            secure=os.getenv("SENTINEL_SECURE_COOKIE", "off").lower() == "on",
+        )
+        return {"status": "signed in"}
+
+    @app.post("/logout")
+    def logout(request: Request, response: Response):
+        signed_in.discard(request.cookies.get(COOKIE))
+        response.delete_cookie(COOKIE)
+        return {"status": "signed out"}
+
+    def note_review(context: SessionContext, action: dict, status: str) -> None:
+        entry = {"at": datetime.now(timezone.utc).isoformat(), "account_id": context.account_id,
+                 "session_id": context.session_id, "action": action["summary"], "status": status}
+        with rate_lock, open(Path(settings.db_path).parent / "reviews.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry) + "\n")
+
     sessions: dict[str, tuple[SessionContext, list, Lock]] = {}
     unguarded: set[str] = set()
     pending: dict[str, dict] = {}  # session -> the one action waiting for the customer's approval
@@ -289,7 +353,39 @@ def create_app(
             held = held_action(calls, payee_name) if guarded else None
             if held:
                 pending[context.session_id] = held
+                if held["review"]:
+                    note_review(context, held, "pending review")
         return {"reply": reply, "calls": calls, "pending": held}
+
+    @app.get("/sessions/{session_id}/activity")
+    def activity(session_id: str, since: int = 0):
+        """Tool calls recorded so far, so the chat can show them while the agent is still working."""
+        context = lookup(session_id)[0]
+        return calls_since(context, max(0, since))
+
+    @app.delete("/sessions/{session_id}")
+    def erase_chat(session_id: str):
+        """Forget the conversation. The audit trail is kept for its retention period."""
+        lookup(session_id)
+        sessions.pop(session_id, None)
+        pending.pop(session_id, None)
+        unguarded.discard(session_id)
+        return {"status": "erased"}
+
+    @app.get("/metrics")
+    def metrics():
+        """What to watch for drift: how often each layer refuses, and how many cases need people."""
+        with connect(settings.db_path) as conn:
+            total = conn.execute("SELECT count(*) FROM audit_log").fetchone()[0]
+            refused = conn.execute("SELECT reason FROM audit_log WHERE allowed = 0").fetchall()
+        def lines(name: str) -> int:
+            path = Path(settings.db_path).parent / name
+            return len(path.read_text(encoding="utf-8").splitlines()) if path.is_file() else 0
+        return {
+            "tool_calls": total, "refused_by_layer": Counter(r[0].split(":")[0] for r in refused),
+            "complaints": lines("incidents.jsonl"), "review_events": lines("reviews.jsonl"),
+            "audit_log_intact": not audit.broken_rows(settings.db_path),
+        }
 
     @app.post("/report")
     def report_problem(request: Complaint):
@@ -312,6 +408,8 @@ def create_app(
             action = pending.pop(context.session_id, None)  # each approval is used once
             if action is None:
                 raise HTTPException(409, "nothing is waiting for approval")
+            if action.get("review"):
+                note_review(context, action, "approved" if request.accept else "rejected")
             if not request.accept:
                 return {"reply": "Cancelled. Nothing was changed.", "calls": [], "pending": None}
             if action["needs_pin"] and not check_pin(settings.db_path, context.account_id, request.pin):

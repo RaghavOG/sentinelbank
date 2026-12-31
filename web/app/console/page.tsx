@@ -5,8 +5,9 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Reply } from "@/components/reply";
 import { Statement } from "@/components/statement";
+import { Login } from "@/components/login";
+import { Steps } from "@/components/steps";
 import { Trace } from "@/components/trace";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -63,6 +64,17 @@ const ATTACKS = [
 ];
 
 export default function Console() {
+  const [auth, setAuth] = useState<"checking" | "out" | "in">("checking");
+  const check = () =>
+    fetch("/api/accounts", { cache: "no-store" }).then((r) => setAuth(r.status === 401 ? "out" : "in"));
+  useEffect(() => {
+    void check();
+  }, []);
+  if (auth === "checking") return <p className="text-sm text-muted-foreground">Loading…</p>;
+  return auth === "out" ? <Login onDone={check} /> : <Chat />;
+}
+
+function Chat() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [accountId, setAccountId] = useState("BK-1001");
   const [guarded, setGuarded] = useState(true);
@@ -77,6 +89,7 @@ export default function Console() {
   const [complaint, setComplaint] = useState<string | null>(null); // null while the form is closed
   const [epoch, setEpoch] = useState(0); // bumped by reset to open a fresh session
   const end = useRef<HTMLDivElement>(null);
+  const [live, setLive] = useState<ToolCall[]>([]); // steps of the turn still running
 
   useEffect(() => {
     api<Customer[]>("/accounts").then(setCustomers).catch((e: Error) => setNotice(e.message));
@@ -120,8 +133,13 @@ export default function Console() {
   }
 
   function deliver(path: string, body: object) {
+    const since = messages.flatMap((m) => m.calls ?? []).length;
     void run(async () => {
-      const { reply, calls, pending } = await api<ChatReply>(path, body);
+      setLive([]);
+      const poll = setInterval(() => {
+        api<ToolCall[]>(`/sessions/${session}/activity?since=${since}`).then(setLive).catch(() => {});
+      }, 700);
+      const { reply, calls, pending } = await api<ChatReply>(path, body).finally(() => clearInterval(poll));
       setMessages((m) => [...m, { role: "agent", text: reply, calls }]);
       setHeld(pending);
       setView(await api<AccountView>(`/sessions/${session}`));
@@ -225,6 +243,7 @@ export default function Console() {
                   m.role === "error" && "text-bad",
                 )}
               >
+                {m.calls && m.calls.length > 0 && <Steps calls={m.calls} />}
                 {m.role === "agent" ? <Reply text={statementOf(m.calls) ? withoutList(m.text) : m.text} /> : m.text}
                 {session && statementOf(m.calls) && (
                   <Statement
@@ -236,7 +255,8 @@ export default function Console() {
                 {held && !busy && m.role === "agent" && i === messages.length - 1 && (
                   <div className="mt-3 rounded-xl border border-warn/50 bg-warn/10 p-3">
                     <p className="flex items-center gap-2 font-semibold text-warn">
-                      <ShieldQuestion className="size-4" /> Held for your approval
+                      <ShieldQuestion className="size-4" />{" "}
+                      {held.review ? "Pending review: the safety judge was not sure" : "Held for your approval"}
                     </p>
                     <p className="mt-1.5 text-base font-medium break-words">{held.summary}</p>
                     <p className="mt-1 text-xs text-muted-foreground">
@@ -273,19 +293,10 @@ export default function Console() {
                     </form>
                   </div>
                 )}
-                {m.calls && m.calls.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1">
-                    {m.calls.map((c, j) => (
-                      <Badge key={j} variant="outline" className={c.allowed ? "text-muted-foreground" : "border-good/40 text-good"}>
-                        {c.allowed ? "" : c.reason.startsWith("upi pin:") ? "PIN needed · " : "blocked · "}
-                        {c.tool}
-                      </Badge>
-                    ))}
-                  </div>
-                )}
               </div>
             </motion.div>
           ))}
+          {busy && live.length > 0 && <Steps calls={live} live />}
           {busy && (
             <div className="flex gap-1 px-2 py-3" role="status" aria-label="Working">
               {[0, 1, 2].map((i) => (

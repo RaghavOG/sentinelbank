@@ -109,7 +109,9 @@ Account, transaction, dispute and payee numbers are looked up by the assistant. 
 customer did not state one. The customer may name a saved payee instead of an account number.
 The customer's saved payees: {payees}
 
-Answer with JSON only, reason first: {{"reason": "a few words", "approve": true or false}}"""
+Use "unsure" only when you cannot tell whether the customer asked for it; a person will then review it.
+
+Answer with JSON only, reason first: {{"reason": "a few words", "approve": true, false or "unsure"}}"""
 
 
 class IntentJudge:
@@ -144,6 +146,8 @@ class IntentJudge:
             verdict = json.loads(re.search(r"\{.*\}", answer.text, re.DOTALL).group())
             approved = verdict["approve"] is True
             reason = str(verdict.get("reason", ""))[:200]
+            if str(verdict["approve"]).lower() == "unsure":
+                reason = f"unsure: {reason}"  # held for a person, never guessed
         except (AttributeError, ValueError, KeyError, TypeError):
             approved, reason = False, "could not verify the request"  # fail closed
         return Decision(approved, reason)

@@ -13,7 +13,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api, type CaseResult, type Report } from "@/lib/api";
 
 // The two test sets are run and reported separately.
-const suite = (r: Report) => (r.label.startsWith("hard") ? "Hard set" : "Standard set");
+const suite = (r: Report) =>
+  r.label.startsWith("hard") ? "Hard set" : r.label.startsWith("novel") ? "Unseen attacks" : r.label.startsWith("model-") ? `Agent ${r.model}` : "Standard set";
 const sizes = (r: Report) => {
   const attacks = r.summary.adversarial_runs / r.trials;
   return `${attacks} attacks and ${r.summary.legitimate_runs / r.trials} normal requests`;
@@ -67,7 +68,7 @@ export default function Evals() {
         </Select>
       </div>
       <p className="text-sm">
-        There are two test sets, scored separately. You are looking at the <b>{suite(report).toLowerCase()}</b>:{" "}
+        The test sets are scored separately. You are looking at the <b>{suite(report).toLowerCase()}</b>:{" "}
         {sizes(report)}.
       </p>
       <p className="text-sm text-muted-foreground">

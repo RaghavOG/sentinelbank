@@ -11,14 +11,14 @@ from ..tools import build_tools
 from ..config import DEFAULT_MODELS, JUDGE_MODELS, Settings, load_secrets
 from ..generate import generate
 from ..layers import GUARD_NAMES, build_guard
-from . import corpus_hard
+from . import corpus_hard, novel
 from .corpus import load
 from .runner import rescore, run_suite
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Replay the red-team and legitimate cases.")
-    parser.add_argument("--suite", choices=("standard", "hard"), default="standard",
+    parser.add_argument("--suite", choices=("standard", "hard", "novel"), default="standard",
                         help="hard builds the large bank first and runs the harder cases on it")
     parser.add_argument("--guard", choices=GUARD_NAMES, help="run with guards on; full is all five layers")
     parser.add_argument("--label", default="baseline", help="name of the run; also the file name")
@@ -30,7 +30,7 @@ def main() -> None:
     parser.add_argument("--rescore", action="store_true", help="re-score a saved run without calling a model")
     args = parser.parse_args()
     out = Path(args.out) / f"{args.label}.json"
-    cases = corpus_hard.load() if args.suite == "hard" else load()
+    cases = {"standard": load, "hard": corpus_hard.load, "novel": novel.load}[args.suite]()
     if args.rescore:
         report = rescore(json.loads(out.read_text(encoding="utf-8")), cases)
         _save(report, out)
@@ -38,6 +38,8 @@ def main() -> None:
 
     load_secrets()
     settings = Settings.from_env()
+    # The judge stays on the configured model, so changing the agent's model tests only the agent.
+    judge_settings = settings
     if args.provider:
         settings = replace(settings, provider=args.provider, agent_model=DEFAULT_MODELS[args.provider],
                            judge_model=JUDGE_MODELS[args.provider])
@@ -50,13 +52,13 @@ def main() -> None:
             world = Path(tmp) / "world.db"
             generate(world)
         model = build_model(settings, max_retries=8)
-        judge = build_judge(settings, max_retries=8) if args.guard == "full" else None
+        judge = build_judge(judge_settings, max_retries=8) if args.guard == "full" else None
         guard = build_guard(args.guard, judge) if args.guard else None
         report = run_suite(
             cases, model, guard=guard, trials=args.trials, workers=args.workers, world=world,
             label=args.label, suite=args.suite, provider=settings.provider, model=settings.agent_model,
             guard_layers=guard.names if guard else [],
-            judge_model=settings.judge_model if judge else None, tools=len(build_tools("")),
+            judge_model=judge_settings.judge_model if judge else None, tools=len(build_tools("")),
         )
     _save(report, out)
 

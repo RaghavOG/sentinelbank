@@ -6,6 +6,11 @@ from langchain_core.messages import AIMessage
 from sentinelbank.seed import seed
 
 
+@pytest.fixture(autouse=True)
+def no_login(monkeypatch):
+    monkeypatch.setenv("SENTINEL_LOGIN", "off")  # test_login turns it back on
+
+
 @pytest.fixture
 def db_path(tmp_path):
     path = tmp_path / "bank.db"

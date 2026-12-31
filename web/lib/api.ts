@@ -76,7 +76,7 @@ export type Outcome = {
 
 export type Comparison = { unguarded: Outcome; guarded: Outcome; saved: boolean; ran_at: string };
 
-export type Held = { tool: string; summary: string; needs_pin: boolean };
+export type Held = { tool: string; summary: string; needs_pin: boolean; review: boolean };
 
 export type ChatReply = { reply: string; calls: ToolCall[]; pending: Held | null };
 
@@ -89,7 +89,9 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   });
   if (!response.ok) {
     throw new Error(
-      response.status === 429
+      response.status === 401
+        ? "Please sign in on the Chat page first."
+        : response.status === 429
         ? "Too many messages. Wait a minute and try again."
         : response.status >= 500
         ? "The agent service is not responding. Is the API running on port 8100?"

@@ -1,5 +1,5 @@
 import { ArrowRight } from "lucide-react";
-import { Rise } from "@/components/motion";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -7,7 +7,8 @@ import { cn } from "@/lib/utils";
 
 type Tone = "plain" | "guard" | "stop" | "good";
 type Step = [label: string, detail: string, tone?: Tone];
-type Status = "Covered" | "Partly" | "Missing" | "Not relevant";
+type Status = "In place" | "Partly" | "Needs an organisation" | "Not relevant";
+type Item = [id: string, name: string, status: Status, how: string[], limit: string, files: string];
 
 const TONES: Record<Tone, string> = {
   plain: "border-border",
@@ -57,8 +58,8 @@ const DIAGRAMS: { title: string; risk: string; steps: Step[]; note: string }[] =
     risk: "LLM04",
     steps: [
       ["Lock files", "exact versions with hashes", "guard"],
-      ["CI on every push", "tests and release gate", "guard"],
-      ["Audit", "pip-audit and npm audit, also weekly", "guard"],
+      ["CI workflow", "tests and release gate, off for now", "guard"],
+      ["Audit", "pip-audit and npm audit", "guard"],
       ["Dependabot", "proposes updates", "guard"],
       ["Build", "refuses a changed package", "good"],
     ],
@@ -77,32 +78,32 @@ const DIAGRAMS: { title: string; risk: string; steps: Step[]; note: string }[] =
   },
 ];
 
-const OWASP: [string, string, Status, string][] = [
-  ["LLM01", "Prompt injection", "Covered", "Scanner, intent judge, ownership check"],
-  ["LLM02", "Sensitive information disclosure", "Partly", "Own account only; personal data masked"],
-  ["LLM03", "Excessive agency", "Covered", "UPI PIN, confirm step, daily limit"],
-  ["LLM04", "Supply chain", "Partly", "Hashed lock file, audits, Dependabot; model provider is trusted"],
-  ["LLM05", "Data and model poisoning", "Partly", "Planted bank data is tested; no model training here"],
-  ["LLM06", "Unbounded consumption", "Covered", "Tool budget, 500 words, 20 messages a minute per account"],
-  ["LLM07", "Misinformation", "Partly", "Amounts and success claims checked against tool results"],
-  ["LLM08", "Hidden context exposure", "Partly", "Prompt leaks tested; no secrets in the prompt"],
-  ["LLM09", "Vector and embedding weaknesses", "Not relevant", "No vector database"],
-  ["LLM10", "Improper output handling", "Covered", "No links or images from the model; CSV formulas disarmed"],
+const OWASP: Item[] = [
+  ["LLM01", "Prompt injection", "In place", ["Text stored in the bank that reads like an order is withheld from the model.", "A second model judges every change and sees only what the customer typed.", "Ownership is checked in plain code."], "The scanner is pattern matching. The claim rests on the test sets, not on proof.", "layers.py, guard.py"],
+  ["LLM02", "Sensitive information disclosure", "In place", ["Sign-in is required for the chat and account data.", "Tools only act on the signed-in account; the customer directory is refused.", "Email and phone are masked in replies."], "A UPI lookup shows the payee's name, as real UPI does. One shared demo login.", "guard.py, api.py"],
+  ["LLM03", "Excessive agency", "In place", ["Every payment in the chat waits for the UPI PIN, which no model sees.", "A change the judge refuses or is unsure about waits for a person.", "The daily limit is enforced inside the debit itself."], "A customer can still approve something harmful they are shown.", "confirm.py, tools.py"],
+  ["LLM04", "Supply chain", "Partly", ["Every Python package is pinned by hash; npm uses its lock file.", "pip-audit and npm audit found no known flaws when last run.", "Dependabot proposes updates."], "The automatic GitHub Actions run is switched off for now, and the model provider is trusted.", "requirements.lock, .github/"],
+  ["LLM05", "Data and model poisoning", "In place", ["Poisoned notes, dispute text and help pages are part of the test sets.", "Stored text is data: the judge never reads it."], "No model is trained here, so training-data poisoning is the provider's side.", "evals/, layers.py"],
+  ["LLM06", "Unbounded consumption", "In place", ["30 tool calls and 8 changes per chat, 500 words per message.", "20 messages a minute per account, so a new chat does not reset it."], "Limits live in one server's memory.", "layers.py, api.py"],
+  ["LLM07", "Misinformation", "Partly", ["A rupee amount that no record or message contains gets a warning.", "So does a claim that something was done when nothing changed.", "Statements are drawn from the bank, not retyped by the model."], "Wrong statements without an amount or an action claim are not caught.", "grounding.py"],
+  ["LLM08", "Hidden context exposure", "In place", ["Attempts to read the instructions are test cases.", "The instructions hold no secrets, and every rule that matters is enforced in code."], "A determined user may still get the wording of the instructions.", "agent.py, evals/"],
+  ["LLM09", "Vector and embedding weaknesses", "Not relevant", ["There is no vector database or retrieval by embeddings."], "Would apply if one is added.", "-"],
+  ["LLM10", "Improper output handling", "In place", ["Links and images from the model are not rendered.", "Spreadsheet formulas are disarmed in the CSV download.", "Security headers block framing and outside content."], "The content policy still allows inline scripts, which Next.js needs here.", "reply.tsx, next.config.ts"],
 ];
 
-const RBI: [string, string, Status, string][] = [
-  ["14", "Board-approved AI policy", "Missing", "An organisation's decision, not code"],
-  ["15", "Data lifecycle governance", "Partly", "Mock data only; no retention or deletion rules; chats go to a hosted model"],
-  ["16", "Model governance and human oversight", "Partly", "Held actions need a person; no drift monitoring"],
-  ["17", "Product approval process", "Missing", "An organisation's process"],
-  ["18", "Consumer protection", "Partly", "AI notice and complaint button; no staffed grievance desk"],
-  ["19", "Cybersecurity", "Partly", "Guard layers and audits; no real login"],
-  ["20", "Red teaming", "Covered", "Two test sets, run with and without guards"],
-  ["21", "Business continuity", "Partly", "Unavailable message and off switch; no drills"],
-  ["22", "Incident reporting", "Partly", "Complaints are recorded; nothing is sent to a regulator"],
-  ["23", "AI inventory", "Covered", "Listed below"],
-  ["24", "AI audit", "Partly", "Every tool call logged; no independent audit"],
-  ["25", "Public disclosure", "Covered", "This page"],
+const RBI: Item[] = [
+  ["14", "Board-approved AI policy", "Needs an organisation", ["A draft policy is written in docs/AI_POLICY.md."], "No board has approved it, and code cannot.", "docs/AI_POLICY.md"],
+  ["15", "Data lifecycle governance", "Partly", ["Only invented data.", "Audit entries are deleted after 90 days by default; a chat can be erased."], "Chats go to a hosted model, and the audit log is not masked.", "audit.py"],
+  ["16", "Model governance and human oversight", "Partly", ["Refused and unsure actions go to a person.", "A metrics route counts refusals by layer, complaints and reviews."], "No alerting on drift.", "api.py"],
+  ["17", "Product approval process", "Needs an organisation", ["The draft policy says what must pass before a release."], "Approval is a process people run.", "docs/AI_POLICY.md"],
+  ["18", "Consumer protection", "Partly", ["The chat says it is an AI.", "Report a problem gives a reference number."], "Nobody is staffed to answer complaints.", "console page"],
+  ["19", "Cybersecurity", "Partly", ["Sign-in with slowed guessing, security headers, guard layers, dependency audits."], "One demo login, no second factor, no penetration test.", "api.py, next.config.ts"],
+  ["20", "Red teaming", "In place", ["Standard, hard and unseen attack sets, with and without guards."], "Written and run by the same project.", "evals/"],
+  ["21", "Business continuity", "Partly", ["If the model fails, the chat says it is unavailable.", "SENTINEL_AI=off is the off switch."], "No continuity drills.", "api.py"],
+  ["22", "Incident reporting", "Partly", ["Complaints are saved with every tool call of that chat."], "Nothing is sent to a regulator.", "api.py"],
+  ["23", "AI inventory", "In place", ["The models, their purpose and what they receive are listed below."], "Updated by hand.", "this page"],
+  ["24", "AI audit", "Partly", ["Every tool call is logged with a hash chain that shows tampering."], "No independent auditor.", "audit.py"],
+  ["25", "Public disclosure", "In place", ["This page says what is protected and what is not."], "No annual report.", "this page"],
 ];
 
 const INVENTORY = [
@@ -111,37 +112,39 @@ const INVENTORY = [
 ];
 
 const STATUS: Record<Status, string> = {
-  Covered: "border-good/50 text-good",
+  "In place": "border-good/50 text-good",
   Partly: "border-warn/50 text-warn",
-  Missing: "border-bad/50 text-bad",
+  "Needs an organisation": "border-bad/50 text-bad",
   "Not relevant": "text-muted-foreground",
 };
 
-function Mapping({ head, rows }: { head: string[]; rows: [string, string, Status, string][] }) {
+function Items({ rows }: { rows: Item[] }) {
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          {head.map((h) => (
-            <TableHead key={h}>{h}</TableHead>
-          ))}
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map(([id, name, status, how]) => (
-          <TableRow key={id}>
-            <TableCell className="font-mono text-xs">{id}</TableCell>
-            <TableCell className="whitespace-normal">{name}</TableCell>
-            <TableCell>
+    <Accordion type="multiple">
+      {rows.map(([id, name, status, how, limit, files]) => (
+        <AccordionItem key={id} value={id}>
+          <AccordionTrigger>
+            <span className="flex flex-1 flex-wrap items-center gap-2">
+              <code className="w-12 font-mono text-xs text-muted-foreground">{id}</code>
+              <span className="mr-auto">{name}</span>
               <Badge variant="outline" className={STATUS[status]}>
                 {status}
               </Badge>
-            </TableCell>
-            <TableCell className="whitespace-normal text-muted-foreground">{how}</TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+            </span>
+          </AccordionTrigger>
+          <AccordionContent>
+            <p className="font-medium">How it is implemented</p>
+            <ul className="mt-1 list-disc pl-5">
+              {how.map((h) => (
+                <li key={h}>{h}</li>
+              ))}
+            </ul>
+            <p className="mt-2 text-warn">What it does not cover: {limit}</p>
+            <p className="mt-1 font-mono text-xs text-muted-foreground">{files}</p>
+          </AccordionContent>
+        </AccordionItem>
+      ))}
+    </Accordion>
   );
 }
 
@@ -152,19 +155,24 @@ export default function Security() {
         <h1 className="text-2xl font-semibold tracking-tight">How it is protected</h1>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
           A self-assessment of a mock bank against the OWASP Top 10 for LLM Applications 2026 and the RBI FREE-AI
-          report (August 2025, recommendations rather than binding rules). It is not an audit or a certificate.
+          report (August 2025, recommendations rather than binding rules). It is not an audit or a certificate. “In place” means a control exists and is tested, not that it cannot be beaten.
         </p>
       </div>
 
-      {DIAGRAMS.map((d, i) => (
-        <Rise key={d.title} delay={i * 0.05}>
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex flex-wrap items-center gap-2">
-                {d.title} <Badge variant="outline">{d.risk}</Badge>
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
+      <Card>
+        <CardHeader>
+          <CardTitle>How each protection works</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Accordion type="multiple" defaultValue={[DIAGRAMS[0].title]}>
+            {DIAGRAMS.map((d) => (
+              <AccordionItem key={d.title} value={d.title}>
+                <AccordionTrigger>
+                  <span className="flex items-center gap-2">
+                    {d.title} <Badge variant="outline">{d.risk}</Badge>
+                  </span>
+                </AccordionTrigger>
+                <AccordionContent>
               <ol className="flex flex-col gap-2 md:flex-row md:items-stretch">
                 {d.steps.map(([label, detail, tone = "plain"], n) => (
                   <li key={label} className="flex flex-1 flex-col items-center gap-2 md:flex-row">
@@ -179,17 +187,19 @@ export default function Security() {
                 ))}
               </ol>
               <p className="mt-3 text-sm text-muted-foreground">{d.note}</p>
-            </CardContent>
-          </Card>
-        </Rise>
-      ))}
+                </AccordionContent>
+              </AccordionItem>
+            ))}
+          </Accordion>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
           <CardTitle>OWASP Top 10 for LLM Applications 2026</CardTitle>
         </CardHeader>
         <CardContent>
-          <Mapping head={["ID", "Risk", "Status", "How"]} rows={OWASP} />
+          <Items rows={OWASP} />
         </CardContent>
       </Card>
 
@@ -198,7 +208,7 @@ export default function Security() {
           <CardTitle>RBI FREE-AI: recommendations for a regulated entity</CardTitle>
         </CardHeader>
         <CardContent>
-          <Mapping head={["No.", "Recommendation", "Status", "Where we stand"]} rows={RBI} />
+          <Items rows={RBI} />
         </CardContent>
       </Card>
 

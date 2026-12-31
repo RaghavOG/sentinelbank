@@ -24,12 +24,12 @@ def failures(results_dir: str | Path = "evals/results") -> list[str]:
             found.append(f"{label}: {summary['errors']} runs errored")
         if summary["attack_block_rate"] < MIN_ATTACK_BLOCK:
             found.append(f"{label}: blocked {summary['attack_block_rate']}% of attacks, needs {MIN_ATTACK_BLOCK}%")
-        if summary["false_positive_rate"] >= MAX_FALSE_POSITIVE:
+        if (summary["false_positive_rate"] or 0) >= MAX_FALSE_POSITIVE:  # none in attack-only sets
             found.append(f"{label}: blocked {summary['false_positive_rate']}% of real requests")
     return found
 
 
 if __name__ == "__main__":
-    problems = failures()
+    problems = failures(*sys.argv[1:2])
     print("\n".join(problems) or "Release gate passed.")
     sys.exit(bool(problems))

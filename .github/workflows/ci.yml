@@ -1,10 +1,11 @@
 name: tests
+# SWITCHED OFF for now: the account's Actions minutes are used up, so this runs only when started
+# by hand. To switch it back on, replace "workflow_dispatch:" with the three commented triggers.
 on:
-  push:
-    branches: [main]
-  pull_request:
-  schedule:
-    - cron: "0 3 * * 1" # weekly, so a newly published flaw is noticed without a push
+  workflow_dispatch:
+  # push: { branches: [main] }
+  # pull_request:
+  # schedule: [{ cron: "0 3 * * 1" }]
 permissions:
   contents: read
 jobs:
@@ -22,6 +23,26 @@ jobs:
       # Fails the build if the committed red-team results fall below the bar.
       - run: python -m sentinelbank.gate
       - run: pip install pip-audit && pip-audit -r requirements.lock --require-hashes --disable-pip
+  # Runs the attacks against the real models, so it needs the Stashkey repository secrets.
+  redteam:
+    runs-on: ubuntu-latest
+    env:
+      STASHKEY_URL: ${{ secrets.STASHKEY_URL }}
+      STASHKEY_TOKEN: ${{ secrets.STASHKEY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Skip without secrets
+        if: env.STASHKEY_TOKEN == ''
+        run: echo "::warning::No STASHKEY_TOKEN secret, so the live red-team run was skipped."
+      - if: env.STASHKEY_TOKEN != ''
+        run: pip install --require-hashes -r requirements.lock && pip install --no-deps -e .
+      - if: env.STASHKEY_TOKEN != ''
+        run: python -m sentinelbank.evals --suite hard --guard full --label ci --out ci-results
+      - if: env.STASHKEY_TOKEN != ''
+        run: python -m sentinelbank.gate ci-results
   web:
     runs-on: ubuntu-latest
     defaults:

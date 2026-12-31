@@ -102,7 +102,9 @@ CREATE TABLE IF NOT EXISTS audit_log (
     args TEXT NOT NULL,
     allowed INTEGER NOT NULL,
     reason TEXT NOT NULL,
-    result TEXT NOT NULL
+    result TEXT NOT NULL,
+    previous TEXT NOT NULL DEFAULT '',
+    hash TEXT NOT NULL DEFAULT ''
 );
 """
 
@@ -121,7 +123,7 @@ def connect(path: str | Path) -> Iterator[sqlite3.Connection]:
 
 
 # Raise when SCHEMA changes shape, so an older mock database is rebuilt instead of half working.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def is_current(path: str | Path) -> bool:

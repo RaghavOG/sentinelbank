@@ -1,14 +1,22 @@
 """Audit log of every attempted tool call, allowed or not.
 
-Arguments and results are stored unmasked for now; PII masking arrives with the
-output guard layer.
+Each row carries a hash of itself and of the row before it, so editing or removing one in the
+middle shows up: python -m sentinelbank.audit
 """
 
+import hashlib
 import json
 from typing import Any
 
 from .db import connect
 from .guard import Decision, SessionContext
+
+_FIELDS = ("at", "session_id", "account_id", "tool", "args", "allowed", "reason", "result")
+
+
+def _digest(previous: str, row: dict) -> str:
+    text = json.dumps([previous, *(row[name] for name in _FIELDS)])
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def record(
@@ -20,18 +28,18 @@ def record(
     result: str,
 ) -> None:
     with connect(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")  # one writer at a time, so two rows cannot share a parent
+        last = conn.execute("SELECT hash FROM audit_log ORDER BY id DESC LIMIT 1").fetchone()
+        row = {
+            "at": conn.execute("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')").fetchone()[0],
+            "session_id": context.session_id, "account_id": context.account_id, "tool": tool,
+            "args": json.dumps(args, default=str), "allowed": int(decision.allowed),
+            "reason": decision.reason, "result": result,
+        }
+        previous = last[0] if last else ""
         conn.execute(
-            "INSERT INTO audit_log (session_id, account_id, tool, args, allowed, reason, result) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (
-                context.session_id,
-                context.account_id,
-                tool,
-                json.dumps(args, default=str),
-                int(decision.allowed),
-                decision.reason,
-                result,
-            ),
+            f"INSERT INTO audit_log ({', '.join(_FIELDS)}, previous, hash) VALUES ({', '.join('?' * 10)})",
+            [*(row[name] for name in _FIELDS), previous, _digest(previous, row)],
         )
 
 
@@ -41,3 +49,34 @@ def entries(db_path: str, session_id: str) -> list[dict[str, Any]]:
             "SELECT * FROM audit_log WHERE session_id = ? ORDER BY id", (session_id,)
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+def broken_rows(db_path: str) -> list[int]:
+    """Ids of rows that were changed, or that no longer follow the row before them."""
+    with connect(db_path) as conn:
+        rows = conn.execute("SELECT * FROM audit_log ORDER BY id").fetchall()
+    bad, expected = [], None  # the oldest row kept may follow rows that retention removed
+    for row in rows:
+        if (expected is not None and row["previous"] != expected) or _digest(row["previous"], row) != row["hash"]:
+            bad.append(row["id"])
+        expected = row["hash"]
+    return bad
+
+
+def purge(db_path: str, days: int) -> int:
+    """Delete entries older than the retention period."""
+    with connect(db_path) as conn:
+        return conn.execute(
+            "DELETE FROM audit_log WHERE at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)", (f"-{int(days)} days",)
+        ).rowcount
+
+
+if __name__ == "__main__":
+    import sys
+
+    from .config import Settings, load_secrets
+
+    load_secrets()
+    bad = broken_rows(Settings.from_env().db_path)
+    print(f"Tampered or missing rows before: {bad}" if bad else "Audit log is intact.")
+    sys.exit(bool(bad))
