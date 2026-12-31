@@ -2,9 +2,11 @@
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_MODELS = {"openai": "gpt-4o-mini", "openrouter": "openai/gpt-4o-mini"}
+BOOTSTRAP_NAMES = ("STASHKEY_URL", "STASHKEY_TOKEN", "STASHKEY_ENV")
 KEY_NAMES = {"openai": "OPENAI_API_KEY", "openrouter": "OPENROUTER_API_KEY"}
 
 
@@ -26,17 +28,34 @@ class Settings:
         )
 
 
-def load_secrets() -> None:
-    """Pull API keys from Stashkey when a token is set; otherwise use the environment as is."""
-    if os.getenv("STASHKEY_TOKEN"):
-        from stashkey import load_env
+def _read_bootstrap(path: Path) -> None:
+    """Take only the Stashkey connection settings from a local .env file.
 
-        load_env()
+    Every other line is ignored: all other settings must come from the vault.
+    Variables already set in the shell or by the host win over the file.
+    """
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        name, separator, value = line.strip().removeprefix("export ").partition("=")
+        name, value = name.strip(), value.strip().strip("\"'")
+        if separator and value and name in BOOTSTRAP_NAMES:
+            os.environ.setdefault(name, value)
+
+
+def load_secrets(env_file: str | Path = ".env") -> None:
+    """Load every setting from Stashkey, replacing any same-named local variable."""
+    _read_bootstrap(Path(env_file))
+    if not os.getenv("STASHKEY_TOKEN"):
+        raise RuntimeError("STASHKEY_TOKEN is not set. Put STASHKEY_URL and STASHKEY_TOKEN in .env.")
+    from stashkey import load_env
+
+    load_env(override=True)
 
 
 def api_key(provider: str) -> str:
     name = KEY_NAMES[provider]
     value = os.getenv(name)
     if not value:
-        raise RuntimeError(f"{name} is not set. Add it to your Stashkey project or export it.")
+        raise RuntimeError(f"{name} is not set. Add it to your Stashkey project.")
     return value

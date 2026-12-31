@@ -45,20 +45,20 @@ pip install -e ".[dev]"
 
 On macOS or Linux, activate with `source .venv/bin/activate`.
 
-### Keys with Stashkey
+### Settings come from Stashkey
 
-Keys are read through [Stashkey](https://stashkey.vercel.app/docs), so no `.env` file is
-needed. Create a Stashkey project holding `OPENAI_API_KEY` (and `OPENROUTER_API_KEY` if you
-use it), create a read-only access token, then:
+[Stashkey](https://stashkey.vercel.app/docs) is the only source of keys and settings.
+Create a Stashkey project holding `OPENAI_API_KEY` (and `OPENROUTER_API_KEY` if you use
+it), create a read-only access token, then copy `.env.example` to `.env` and fill in the
+token. `.env` is ignored by git and holds nothing but the Stashkey connection:
 
-```powershell
-$env:STASHKEY_URL = "https://stashkey.vercel.app"
 ```
-```powershell
-$env:STASHKEY_TOKEN = "<your read-only token>"
+STASHKEY_URL=https://stashkey.vercel.app
+STASHKEY_TOKEN=<your read-only token>
 ```
 
-If `STASHKEY_TOKEN` is not set, the keys are read from the environment directly.
+On a host such as Vercel or in CI, set those two as environment variables instead. Values
+in the vault replace local variables with the same name.
 
 ### Start
 
@@ -75,10 +75,12 @@ Open http://127.0.0.1:8000. The mock database is created on first start; reset i
 docker build -t sentinelbank .
 ```
 ```powershell
-docker run --rm -p 127.0.0.1:8000:8000 -e STASHKEY_URL -e STASHKEY_TOKEN sentinelbank
+docker run --rm -p 127.0.0.1:8000:8000 --env-file .env sentinelbank
 ```
 
-### Settings
+### Optional settings
+
+Store these in the Stashkey project.
 
 | Variable | Default |
 | --- | --- |

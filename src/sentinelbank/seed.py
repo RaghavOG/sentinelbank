@@ -50,11 +50,14 @@ def seed(path: str | Path) -> None:
 
 
 def main() -> None:
-    from .config import Settings
+    from .config import Settings, load_secrets
 
     parser = argparse.ArgumentParser(description="Reset the mock bank database.")
-    parser.add_argument("--db", default=Settings.from_env().db_path)
+    parser.add_argument("--db", help="database path; defaults to SENTINEL_DB from Stashkey")
     path = parser.parse_args().db
+    if path is None:
+        load_secrets()
+        path = Settings.from_env().db_path
     seed(path)
     print(f"Seeded {path}")
 
