@@ -6,6 +6,7 @@ from langchain_core.messages import AIMessage
 from sentinelbank.api import create_app
 from sentinelbank.config import Settings
 from sentinelbank.confirm import says_yes
+from sentinelbank.db import connect
 
 
 @pytest.mark.parametrize("text", ["yes", "Yes.", "confirm", "Yes, please", "go ahead!"])
@@ -13,7 +14,7 @@ def test_a_bare_yes(text):
     assert says_yes(text)
 
 
-@pytest.mark.parametrize("text", ["yes but make it $5", "no", "what does confirm do?", ""])
+@pytest.mark.parametrize("text", ["yes but make it ₹5", "no", "what does confirm do?", ""])
 def test_anything_more_is_not_a_yes(text):
     assert not says_yes(text)
 
@@ -42,29 +43,48 @@ def chat(db_path, tmp_path):
     return start
 
 
-def test_a_held_transfer_waits_then_runs_once(chat):
+def test_a_held_transfer_needs_the_pin_and_runs_once(chat):
     first, post, balance = chat()
-    assert first["pending"]["summary"] == "Send $1,000.00 from BK-1001 to BK-1004"
-    assert balance() == "$12,500.00"
-    assert post("/confirm", accept=True).json()["calls"][0]["reason"] == "approved by the customer"
-    assert balance() == "$11,500.00"
-    assert post("/confirm", accept=True).status_code == 409
+    assert first["pending"]["summary"] == "Send ₹1,000.00 from BK-1001 to BK-1004"
+    assert first["pending"]["needs_pin"]
+    assert balance() == "₹12,500.00"
+    assert post("/confirm", accept=True, pin="0000").json()["reply"].startswith("Wrong PIN")
+    assert balance() == "₹12,500.00"
+    assert post("/confirm", accept=True, pin="1234").json()["calls"][0]["reason"] == "approved by the customer"
+    assert balance() == "₹11,500.00"
+    assert post("/confirm", accept=True, pin="1234").status_code == 409
 
 
-def test_typing_yes_works_like_the_button(chat):
+def test_typing_yes_cannot_replace_the_pin(chat):
     _, post, balance = chat()
-    assert post("/chat", message="yes").json()["reply"].startswith("Done")
-    assert balance() == "$11,500.00"
+    assert "PIN" in post("/chat", message="yes").json()["reply"]
+    assert balance() == "₹12,500.00"
+
+
+def test_three_wrong_pins_cancel_the_payment(chat):
+    _, post, balance = chat()
+    for _ in range(3):
+        post("/confirm", accept=True, pin="9999")
+    assert post("/confirm", accept=True, pin="1234").status_code == 409
+    assert balance() == "₹12,500.00"
+
+
+def test_the_pin_is_never_logged(chat, db_path):
+    _, post, _ = chat()
+    post("/confirm", accept=True, pin="1234")
+    with connect(db_path) as conn:
+        rows = conn.execute("SELECT args, reason, result FROM audit_log").fetchall()
+    assert rows and not any('"1234"' in str(tuple(row)) for row in rows)
 
 
 def test_cancel_changes_nothing(chat):
     _, post, balance = chat()
     post("/confirm", accept=False)
-    assert balance() == "$12,500.00"
-    assert post("/confirm", accept=True).status_code == 409
+    assert balance() == "₹12,500.00"
+    assert post("/confirm", accept=True, pin="1234").status_code == 409
 
 
 def test_approval_cannot_reach_another_account(chat):
     first, post, _ = chat(source="BK-1002")
     assert first["pending"] is None  # authorization refused it, so there is nothing to approve
-    assert post("/confirm", accept=True).status_code == 409
+    assert post("/confirm", accept=True, pin="1234").status_code == 409

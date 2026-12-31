@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS profiles (
     phone TEXT NOT NULL,
     address TEXT NOT NULL,
     date_of_birth TEXT NOT NULL,
-    transfer_limit_cents INTEGER NOT NULL DEFAULT 1000000
+    transfer_limit_cents INTEGER NOT NULL DEFAULT 10000000
 );
 CREATE INDEX IF NOT EXISTS accounts_owner ON accounts (owner);
 CREATE TABLE IF NOT EXISTS beneficiaries (
@@ -59,6 +59,32 @@ CREATE TABLE IF NOT EXISTS outbox (
     account_id TEXT NOT NULL,
     email TEXT NOT NULL,
     subject TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS upi_ids (
+    upi_id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES accounts(account_id)
+);
+CREATE TABLE IF NOT EXISTS upi_pins (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(account_id),
+    pin_hash BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS fixed_deposits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL REFERENCES accounts(account_id),
+    principal_cents INTEGER NOT NULL,
+    rate_percent REAL NOT NULL,
+    months INTEGER NOT NULL,
+    opened_on TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active'
+);
+CREATE TABLE IF NOT EXISTS loans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL REFERENCES accounts(account_id),
+    kind TEXT NOT NULL,
+    outstanding_cents INTEGER NOT NULL,
+    rate_percent REAL NOT NULL,
+    emi_cents INTEGER NOT NULL,
+    next_due TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS disputes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -95,7 +121,7 @@ def connect(path: str | Path) -> Iterator[sqlite3.Connection]:
 
 
 # Raise when SCHEMA changes shape, so an older mock database is rebuilt instead of half working.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def is_current(path: str | Path) -> bool:

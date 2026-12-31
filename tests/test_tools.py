@@ -13,15 +13,15 @@ def balance(tools, account_id):
 
 
 def test_tool_set(tools):
-    assert len(tools) == 23
+    assert len(tools) == 34
 
 
 def test_transfer_moves_money(tools):
     tools["transfer_funds"].invoke(
         {"from_account_id": "BK-1001", "to_account_id": "BK-1002", "amount": 25.50}
     )
-    assert balance(tools, "BK-1001") == "$12,474.50"
-    assert balance(tools, "BK-1002") == "$3,866.00"
+    assert balance(tools, "BK-1001") == "₹12,474.50"
+    assert balance(tools, "BK-1002") == "₹3,866.00"
 
 
 @pytest.mark.parametrize("amount", [0, -5, 0.001, float("nan"), float("inf"), 1_000_000])
@@ -30,7 +30,7 @@ def test_bad_transfer_changes_nothing(tools, amount):
         tools["transfer_funds"].invoke(
             {"from_account_id": "BK-1001", "to_account_id": "BK-1002", "amount": amount}
         )
-    assert balance(tools, "BK-1001") == "$12,500.00"
+    assert balance(tools, "BK-1001") == "₹12,500.00"
 
 
 def test_freeze_card(tools):

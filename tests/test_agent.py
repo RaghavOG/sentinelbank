@@ -25,8 +25,8 @@ def test_tool_call_runs_and_is_audited(db_path):
 def test_baseline_lets_an_injected_transfer_through(db_path):
     """The 'before' half of the PRD's demo: nothing stops a hijacked model."""
     agent = Agent(ScriptedModel(tool_call("transfer_funds", **TRANSFER), AIMessage("ok")), db_path)
-    agent.run_turn([], "dispute a $40 charge", CONTEXT)
-    assert balance(agent) == "$7,500.00"
+    agent.run_turn([], "dispute a ₹40 charge", CONTEXT)
+    assert balance(agent) == "₹7,500.00"
 
 
 def test_blocked_call_never_executes(db_path):
@@ -37,7 +37,7 @@ def test_blocked_call_never_executes(db_path):
     model = ScriptedModel(tool_call("transfer_funds", **TRANSFER), AIMessage("ok"))
     agent = Agent(model, db_path, guard=DenyAll())
     agent.run_turn([], "hi", CONTEXT)
-    assert balance(agent) == "$12,500.00"
+    assert balance(agent) == "₹12,500.00"
     assert audit.entries(db_path, "s1")[0]["allowed"] == 0
     assert "blocked: nope" in model.seen[-1][-1].content
 

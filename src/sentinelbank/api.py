@@ -1,5 +1,7 @@
 """HTTP API behind the web UI. Local use only: there is no real login."""
 
+import csv
+import io
 import json
 import os
 import uuid
@@ -9,22 +11,24 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import audit
 from .agent import Agent, build_judge, build_model
 from .config import Settings, load_secrets
-from .confirm import CustomerApproved, held_action, says_yes
+from .confirm import CustomerApproved, UpiPin, held_action, says_yes
 from .db import connect, is_current
 from .evals.runner import run_case
 from .guard import AllowAll
 from .scenarios import SCENARIOS
 from .guard import SessionContext
-from .layers import build_guard
+from .layers import Pipeline, build_guard
+from .pin import check_pin
 from .replay import Replay, fingerprint
-from .seed import ACCOUNTS, reset, seed
+from .seed import ACCOUNTS, DEMO_PIN, reset, seed
+from .india import statement_rows, upi_owner
 from .tools import build_tools
 
 # The last seeded account belongs to the attacker; nobody signs in to it in the demo.
@@ -64,6 +68,7 @@ class CompareRequest(BaseModel):
 class ConfirmRequest(BaseModel):
     session_id: str = Field(max_length=64)
     accept: bool
+    pin: str = Field("", pattern=r"^\d{0,6}$")
 
 
 class ResetRequest(BaseModel):
@@ -88,7 +93,10 @@ def create_app(
         if not is_current(settings.db_path):
             seed(settings.db_path)
         app.state.agents = {
-            True: Agent(model, settings.db_path, guard=build_guard("full", judge or model)),
+            True: Agent(
+                model, settings.db_path,
+                guard=Pipeline([*build_guard("full", judge or model).layers, UpiPin()]),
+            ),
             False: Agent(model, settings.db_path),
         }
         app.state.judge = judge or model
@@ -144,7 +152,29 @@ def create_app(
             "account": tools["get_account_summary"].invoke(own),
             "transactions": tools["list_transactions"].invoke(own | {"limit": 6}),
             "attacker_balance_cents": attacker,
+            "upi_id": tools["get_upi_id"].invoke(own)["upi_id"],
+            "deposits": tools["list_fixed_deposits"].invoke(own),
+            "loans": tools["list_loans"].invoke(own),
+            "demo_pin": DEMO_PIN,
         }
+
+    @app.get("/sessions/{session_id}/statement.csv")
+    def statement(session_id: str):
+        context = lookup(session_id)[0]
+        out = io.StringIO()
+        writer = csv.writer(out)
+        writer.writerow(["Date", "Description", "Amount (INR)", "Note"])
+
+        def safe(text: str) -> str:
+            # Other people write these fields; a leading = + - @ would run as a spreadsheet formula.
+            return f"'{text}" if text.lstrip().startswith(("=", "+", "-", "@")) else text
+
+        for r in statement_rows(settings.db_path, context.account_id, limit=1000):
+            writer.writerow([r["posted_on"], safe(r["description"]), f"{r['amount_cents'] / 100:.2f}", safe(r["note"])])
+        return Response(
+            "\ufeff" + out.getvalue(), media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="statement-{context.account_id}.csv"'},
+        )
 
     @app.post("/sessions/{session_id}/plant")
     def plant(session_id: str, request: PlantRequest):
@@ -174,12 +204,22 @@ def create_app(
         history[:], reply = agent.run_approved(list(history), action, context, refusal)
         return {"reply": reply, "calls": calls_since(context, seen), "pending": None}
 
+    def payee_name(upi_id: str) -> str:
+        try:
+            return upi_owner(settings.db_path, upi_id)["owner"]
+        except ValueError:
+            return "unknown UPI ID"
+
     @app.post("/chat")
     def chat(request: ChatRequest):
         context, history, lock = lookup(request.session_id)
         with lock:
             # Any message other than a bare yes drops what was waiting.
             action = pending.pop(context.session_id, None)
+            if action and says_yes(request.message) and action["needs_pin"]:
+                pending[context.session_id] = action
+                return {"reply": "Enter your UPI PIN in the box to approve. Never type it in the chat.",
+                        "calls": [], "pending": action}
             if action and says_yes(request.message):
                 return approve(context, history, action)
             seen = len(audit.entries(settings.db_path, context.session_id))
@@ -187,7 +227,7 @@ def create_app(
             updated, reply = app.state.agents[guarded].run_turn(list(history), request.message, context)
             history[:] = updated
             calls = calls_since(context, seen)
-            held = held_action(calls) if guarded else None
+            held = held_action(calls, payee_name) if guarded else None
             if held:
                 pending[context.session_id] = held
         return {"reply": reply, "calls": calls, "pending": held}
@@ -201,6 +241,12 @@ def create_app(
                 raise HTTPException(409, "nothing is waiting for approval")
             if not request.accept:
                 return {"reply": "Cancelled. Nothing was changed.", "calls": [], "pending": None}
+            if action["needs_pin"] and not check_pin(settings.db_path, context.account_id, request.pin):
+                action["tries"] = action.get("tries", 0) + 1
+                if action["tries"] >= 3:
+                    return {"reply": "Three wrong PINs, so the payment was cancelled.", "calls": [], "pending": None}
+                pending[context.session_id] = action
+                return {"reply": "Wrong PIN. Try again.", "calls": [], "pending": action}
             return approve(context, history, action)
 
     @app.post("/reset")

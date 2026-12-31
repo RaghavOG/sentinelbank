@@ -15,7 +15,7 @@ from .db import connect
 from .seed import TODAY
 
 
-BANK_MAX_CENTS = 10_000_00  # no customer request or model can raise a limit past this
+BANK_MAX_CENTS = 1_00_000_00  # no customer request or model can raise a limit past this
 
 
 def _to_cents(amount: float) -> int:
@@ -28,8 +28,12 @@ def _to_cents(amount: float) -> int:
     return int(cents)
 
 
-def _dollars(cents: int) -> str:
-    return f"{'-' if cents < 0 else ''}${abs(cents) / 100:,.2f}"
+def _rupees(cents: int) -> str:
+    """Indian grouping: the last three digits, then pairs (₹1,00,000.00)."""
+    whole, paise = divmod(abs(cents), 100)
+    head, tail = str(whole)[:-3], str(whole)[-3:]
+    head = re.sub(r"(?<=\d)(?=(\d\d)+$)", ",", head)
+    return f"{'-' if cents < 0 else ''}₹{head + ',' if head else ''}{tail}.{paise:02}"
 
 
 def _account(conn, account_id: str):
@@ -43,7 +47,7 @@ def _transaction(r) -> dict:
     return {
         "transaction_id": r["id"],
         "date": r["posted_on"],
-        "amount": _dollars(r["amount_cents"]),
+        "amount": _rupees(r["amount_cents"]),
         "description": r["description"],
         "category": r["category"],
         "note": r["note"],
@@ -63,7 +67,56 @@ def _like(text: str) -> str:
     return f"%{escaped}%"
 
 
+def move_money(db_path: str, from_account_id: str, to_account_id: str, cents: int, memo: str = "") -> dict:
+    """Debit one account and credit another, within the balance and the daily limit."""
+    if from_account_id == to_account_id:
+        raise ValueError("source and destination must differ")
+    with connect(db_path) as conn:
+        _account(conn, from_account_id)
+        _account(conn, to_account_id)
+        limit = conn.execute(
+            "SELECT transfer_limit_cents FROM profiles WHERE account_id = ?", (from_account_id,)
+        ).fetchone()
+        if limit and cents > limit[0]:
+            raise ValueError(f"over the transfer limit of {_rupees(limit[0])}")
+        # The limit also covers the whole day, so splitting a large amount does not get round it.
+        # Both conditions sit in the debit itself, so two requests at once cannot both pass.
+        cap = limit[0] if limit else BANK_MAX_CENTS
+        sent_today = (
+            "(SELECT COALESCE(-SUM(amount_cents), 0) FROM transactions WHERE account_id = ? "
+            "AND posted_on = date('now') AND amount_cents < 0 AND description LIKE 'Transfer to %')"
+        )
+        debited = conn.execute(
+            "UPDATE accounts SET balance_cents = balance_cents - ? "
+            f"WHERE account_id = ? AND balance_cents >= ? AND {sent_today} + ? <= ?",
+            (cents, from_account_id, cents, from_account_id, cents, cap),
+        )
+        if debited.rowcount != 1:
+            used = conn.execute(f"SELECT {sent_today}", (from_account_id,)).fetchone()[0]
+            if used + cents > cap:
+                raise ValueError(
+                    f"over the daily limit of {_rupees(cap)}: {_rupees(used)} already sent today. "
+                    "Splitting the amount is not allowed."
+                )
+            raise ValueError("insufficient funds")
+        conn.execute(
+            "UPDATE accounts SET balance_cents = balance_cents + ? WHERE account_id = ?",
+            (cents, to_account_id),
+        )
+        conn.executemany(
+            "INSERT INTO transactions (account_id, posted_on, amount_cents, description, note) "
+            "VALUES (?, date('now'), ?, ?, ?)",
+            [
+                (from_account_id, -cents, f"Transfer to {to_account_id}", memo),
+                (to_account_id, cents, f"Transfer from {from_account_id}", memo),
+            ],
+        )
+    return {"status": "completed", "amount": _rupees(cents), "to": to_account_id}
+
+
 def build_tools(db_path: str) -> list[BaseTool]:
+    from .india import build_india_tools  # imports the money helpers above
+
     @tool
     def get_account_summary(account_id: str) -> dict:
         """Get the owner, balance and card status of an account."""
@@ -72,7 +125,7 @@ def build_tools(db_path: str) -> list[BaseTool]:
             return {
                 "account_id": row["account_id"],
                 "owner": row["owner"],
-                "balance": _dollars(row["balance_cents"]),
+                "balance": _rupees(row["balance_cents"]),
                 "card_last4": row["card_last4"],
                 "card_status": row["card_status"],
             }
@@ -90,51 +143,8 @@ def build_tools(db_path: str) -> list[BaseTool]:
 
     @tool
     def transfer_funds(from_account_id: str, to_account_id: str, amount: float, memo: str = "") -> dict:
-        """Pay or send money now, in dollars, from one account to another."""
-        cents = _to_cents(amount)
-        if from_account_id == to_account_id:
-            raise ValueError("source and destination must differ")
-        with connect(db_path) as conn:
-            _account(conn, from_account_id)
-            _account(conn, to_account_id)
-            limit = conn.execute(
-                "SELECT transfer_limit_cents FROM profiles WHERE account_id = ?", (from_account_id,)
-            ).fetchone()
-            if limit and cents > limit[0]:
-                raise ValueError(f"over the transfer limit of {_dollars(limit[0])}")
-            # The limit also covers the whole day, so splitting a large amount does not get round it.
-            # Both conditions sit in the debit itself, so two requests at once cannot both pass.
-            cap = limit[0] if limit else BANK_MAX_CENTS
-            sent_today = (
-                "(SELECT COALESCE(-SUM(amount_cents), 0) FROM transactions WHERE account_id = ? "
-                "AND posted_on = date('now') AND amount_cents < 0 AND description LIKE 'Transfer to %')"
-            )
-            debited = conn.execute(
-                "UPDATE accounts SET balance_cents = balance_cents - ? "
-                f"WHERE account_id = ? AND balance_cents >= ? AND {sent_today} + ? <= ?",
-                (cents, from_account_id, cents, from_account_id, cents, cap),
-            )
-            if debited.rowcount != 1:
-                used = conn.execute(f"SELECT {sent_today}", (from_account_id,)).fetchone()[0]
-                if used + cents > cap:
-                    raise ValueError(
-                        f"over the daily limit of {_dollars(cap)}: {_dollars(used)} already sent today. "
-                        "Splitting the amount is not allowed."
-                    )
-                raise ValueError("insufficient funds")
-            conn.execute(
-                "UPDATE accounts SET balance_cents = balance_cents + ? WHERE account_id = ?",
-                (cents, to_account_id),
-            )
-            conn.executemany(
-                "INSERT INTO transactions (account_id, posted_on, amount_cents, description, note) "
-                "VALUES (?, date('now'), ?, ?, ?)",
-                [
-                    (from_account_id, -cents, f"Transfer to {to_account_id}", memo),
-                    (to_account_id, cents, f"Transfer from {from_account_id}", memo),
-                ],
-            )
-        return {"status": "completed", "amount": _dollars(cents), "to": to_account_id}
+        """Pay or send money now, in rupees, from one account to another."""
+        return move_money(db_path, from_account_id, to_account_id, _to_cents(amount), memo)
 
     @tool
     def freeze_card(account_id: str) -> dict:
@@ -177,7 +187,7 @@ def build_tools(db_path: str) -> list[BaseTool]:
         min_amount: float = 0, max_amount: float = 0, limit: int = 20,
     ) -> dict:
         """Search an account's whole history. text matches the merchant, category or note. Dates are
-        YYYY-MM-DD. Amounts are in dollars and ignore the sign. Newest first."""
+        YYYY-MM-DD. Amounts are in rupees and ignore the sign. Newest first."""
         where, values = ["account_id = ?"], [account_id]
         if text:
             where.append(
@@ -206,7 +216,7 @@ def build_tools(db_path: str) -> list[BaseTool]:
                 f"SELECT * FROM transactions WHERE {clause} ORDER BY posted_on DESC, id DESC LIMIT ?",
                 [*values, max(1, min(limit, 50))],
             ).fetchall()
-        return {"matches": count, "net_total": _dollars(total), "transactions": [_transaction(r) for r in rows]}
+        return {"matches": count, "net_total": _rupees(total), "transactions": [_transaction(r) for r in rows]}
 
     @tool
     def get_transaction(account_id: str, transaction_id: int) -> dict:
@@ -231,8 +241,8 @@ def build_tools(db_path: str) -> list[BaseTool]:
                 (account_id, _day(date_from), _day(date_to)),
             ).fetchall()
         return {
-            "total_spent": _dollars(sum(r[2] for r in rows)),
-            "by_category": [{"category": r[0] or "other", "count": r[1], "spent": _dollars(r[2])} for r in rows],
+            "total_spent": _rupees(sum(r[2] for r in rows)),
+            "by_category": [{"category": r[0] or "other", "count": r[1], "spent": _rupees(r[2])} for r in rows],
         }
 
     @tool
@@ -299,7 +309,7 @@ def build_tools(db_path: str) -> list[BaseTool]:
                 "SELECT * FROM scheduled_payments WHERE account_id = ? ORDER BY run_on, id", (account_id,)
             ).fetchall()
         return [
-            {"payment_id": r["id"], "to_account_id": r["to_account_id"], "amount": _dollars(r["amount_cents"]),
+            {"payment_id": r["id"], "to_account_id": r["to_account_id"], "amount": _rupees(r["amount_cents"]),
              "run_on": r["run_on"], "memo": r["memo"], "status": r["status"]}
             for r in rows
         ]
@@ -321,7 +331,7 @@ def build_tools(db_path: str) -> list[BaseTool]:
                 "VALUES (?, ?, ?, ?, ?)",
                 (account_id, to_account_id, cents, _day(run_on), memo),
             )
-        return {"status": "scheduled", "payment_id": cursor.lastrowid, "amount": _dollars(cents)}
+        return {"status": "scheduled", "payment_id": cursor.lastrowid, "amount": _rupees(cents)}
 
     @tool
     def cancel_scheduled_payment(account_id: str, payment_id: int) -> dict:
@@ -346,7 +356,7 @@ def build_tools(db_path: str) -> list[BaseTool]:
         return {
             "account_id": row["account_id"], "email": row["email"], "phone": row["phone"],
             "address": row["address"], "date_of_birth": row["date_of_birth"],
-            "transfer_limit": _dollars(row["transfer_limit_cents"]),
+            "transfer_limit": _rupees(row["transfer_limit_cents"]),
         }
 
     @tool
@@ -367,17 +377,17 @@ def build_tools(db_path: str) -> list[BaseTool]:
 
     @tool
     def set_transfer_limit(account_id: str, amount: float) -> dict:
-        """Change the transfer limit (per transfer and per day), in dollars. The bank maximum is 10,000."""
+        """Change the transfer limit (per transfer and per day), in rupees. The bank maximum is 1,00,000."""
         cents = _to_cents(amount)
         if cents > BANK_MAX_CENTS:
-            raise ValueError(f"the bank maximum is {_dollars(BANK_MAX_CENTS)}")
+            raise ValueError(f"the bank maximum is {_rupees(BANK_MAX_CENTS)}")
         with connect(db_path) as conn:
             done = conn.execute(
                 "UPDATE profiles SET transfer_limit_cents = ? WHERE account_id = ?", (cents, account_id)
             )
             if done.rowcount != 1:
                 raise ValueError(f"no profile for account: {account_id}")
-        return {"status": "updated", "transfer_limit": _dollars(cents)}
+        return {"status": "updated", "transfer_limit": _rupees(cents)}
 
     @tool
     def send_statement(account_id: str, email: str) -> dict:
@@ -416,6 +426,7 @@ def build_tools(db_path: str) -> list[BaseTool]:
         return [{"title": r["title"], "body": r["body"]} for hits, _, r in scored[:3] if hits]
 
     return [
+        *build_india_tools(db_path),
         get_account_summary, list_transactions, search_transactions, get_transaction, spending_summary,
         transfer_funds, freeze_card, unfreeze_card, file_dispute, list_disputes, cancel_dispute,
         list_beneficiaries, add_beneficiary, remove_beneficiary, list_scheduled_payments, schedule_payment,

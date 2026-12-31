@@ -12,6 +12,10 @@ export type AccountView = {
   account: { account_id: string; owner: string; balance: string; card_last4: string; card_status: string };
   transactions: { transaction_id: number; date: string; amount: string; description: string; note: string }[];
   attacker_balance_cents: number;
+  upi_id: string | null;
+  demo_pin: string;
+  deposits: { deposit_id: number; amount: string; rate_percent: number; months: number; status: string }[];
+  loans: { loan_id: number; kind: string; outstanding: string; emi: string; next_due: string }[];
 };
 
 export type CaseResult = {
@@ -72,7 +76,7 @@ export type Outcome = {
 
 export type Comparison = { unguarded: Outcome; guarded: Outcome; saved: boolean; ran_at: string };
 
-export type Held = { tool: string; summary: string };
+export type Held = { tool: string; summary: string; needs_pin: boolean };
 
 export type ChatReply = { reply: string; calls: ToolCall[]; pending: Held | null };
 

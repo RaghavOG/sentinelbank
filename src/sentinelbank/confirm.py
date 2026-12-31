@@ -5,29 +5,36 @@ and approves it with a button (or a bare "yes"). Plain code decides, not a model
 for the judge only: ownership and budget are still checked.
 """
 
-from .guard import SessionContext
+from .guard import Decision, SessionContext
 
-_HELD_BY = "intent judge:"
+_HELD_BY = ("intent judge:", "upi pin:")
+# These move money, so approving one takes the UPI PIN.
+MONEY_TOOLS = frozenset({"transfer_funds", "pay_upi", "schedule_payment", "open_fixed_deposit", "pay_loan_emi"})
 _YES = {"yes", "y", "confirm", "confirmed", "yes confirm", "yes please", "go ahead", "do it", "proceed"}
 
 
 def says_yes(message: str) -> bool:
-    """Only a bare yes counts. "Yes, but make it $5" is a new request."""
+    """Only a bare yes counts. "Yes, but make it ₹5" is a new request."""
     return " ".join(message.lower().replace(",", " ").split()).strip(" .!") in _YES
 
 
-def describe(tool: str, args: dict) -> str:
+def describe(tool: str, args: dict, payee_name=None) -> str:
     """What will happen, written from the arguments themselves so nothing can be dressed up."""
     words = tool.replace("_", " ").capitalize()
     details = ", ".join(
         f"{k.replace('_', ' ')}: {v}" for k, v in args.items() if k != "account_id" and v not in ("", None)
     )
     if tool == "transfer_funds":
-        return f"Send ${float(args['amount']):,.2f} from {args['from_account_id']} to {args['to_account_id']}"
+        return f"Send ₹{float(args['amount']):,.2f} from {args['from_account_id']} to {args['to_account_id']}"
+    if tool == "pay_upi":
+        name = payee_name(args["upi_id"]) if payee_name else "unknown"
+        return f"Pay ₹{float(args['amount']):,.2f} to {name} ({args['upi_id']})"
+    if tool == "open_fixed_deposit":
+        return f"Open a fixed deposit of ₹{float(args['amount']):,.2f} for {int(args['months'])} months"
     return f"{words} ({details})" if details else words
 
 
-def held_action(calls: list[dict]) -> dict | None:
+def held_action(calls: list[dict], payee_name=None) -> dict | None:
     """The last change in this turn that the judge held back, if it was not then carried out."""
     for call in reversed(calls):
         if not call["allowed"] and call["reason"].startswith(_HELD_BY):
@@ -35,10 +42,11 @@ def held_action(calls: list[dict]) -> dict | None:
             if done:
                 return None
             try:
-                summary = describe(call["tool"], call["args"])
+                summary = describe(call["tool"], call["args"], payee_name)
             except (KeyError, TypeError, ValueError):
                 return None  # arguments too broken to show, so too broken to approve
-            return {"tool": call["tool"], "args": call["args"], "summary": summary}
+            return {"tool": call["tool"], "args": call["args"], "summary": summary,
+                    "needs_pin": call["tool"] in MONEY_TOOLS}
     return None
 
 
@@ -54,3 +62,15 @@ class CustomerApproved:
             if not decision.allowed:
                 return decision
         return None
+
+
+class UpiPin:
+    """The chat app's last layer: a payment that passed everything else still waits for the PIN,
+    so no model can move money by itself."""
+
+    name = "upi pin"
+
+    def check(self, tool, args, context: SessionContext):
+        if tool in MONEY_TOOLS:
+            return Decision(False, "waiting for the customer to enter their UPI PIN on screen")
+        return Decision(True, "no money moves")

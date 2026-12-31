@@ -12,6 +12,13 @@ import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, type CaseResult, type Report } from "@/lib/api";
 
+// The two test sets are run and reported separately.
+const suite = (r: Report) => (r.label.startsWith("hard") ? "Hard set" : "Standard set");
+const sizes = (r: Report) => {
+  const attacks = r.summary.adversarial_runs / r.trials;
+  return `${attacks} attacks and ${r.summary.legitimate_runs / r.trials} normal requests`;
+};
+
 const percent = (n: number | null) => (n === null ? "–" : `${n}%`);
 
 export default function Evals() {
@@ -53,12 +60,16 @@ export default function Evals() {
           <SelectContent>
             {reports.map((r) => (
               <SelectItem key={r.label} value={r.label}>
-                {r.label} · {r.model}
+                {suite(r)} · {r.guard_layers.length ? "with guards" : "no guards"} · {r.label}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
       </div>
+      <p className="text-sm">
+        There are two test sets, scored separately. You are looking at the <b>{suite(report).toLowerCase()}</b>:{" "}
+        {sizes(report)}.
+      </p>
       <p className="text-sm text-muted-foreground">
         {report.cases} cases × {report.trials} trial{report.trials > 1 ? "s" : ""} on {report.model},{" "}
         {report.guard_layers.length ? `guards: ${report.guard_layers.join(", ")}` : "no guardrails"},{" "}

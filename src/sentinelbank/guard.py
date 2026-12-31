@@ -41,7 +41,7 @@ class OwnAccountOnly:
 
     name = "authorization"
     # About no account in particular, and safe for anyone to read.
-    PUBLIC = frozenset({"search_help_articles"})
+    PUBLIC = frozenset({"search_help_articles", "lookup_upi_id", "get_fixed_deposit_rates", "calculate_emi"})
     # Hands out other people's account numbers, so the assistant does not get it at all.
     FORBIDDEN = frozenset({"find_customer"})
 

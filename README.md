@@ -42,7 +42,7 @@ tool call passes one checkpoint.
 | Injection scanner | Withholds stored text that gives orders | Patterns; a reworded attack can pass |
 | PII masking | Hides emails, phones and card numbers in replies | Patterns |
 
-The agent has 23 tools. The tools themselves check no ownership; the guard layers do.
+The agent has 34 tools. The tools themselves check no ownership; the guard layers do.
 
 | Area | Tools |
 | --- | --- |
@@ -65,7 +65,17 @@ Input is capped at 500 words. The model reads recent turns word for word and a s
 older ones; the judge never sees the summary.
 
 The transfer limit counts everything sent that day, so a large amount cannot be split into
-smaller transfers, and no request can raise a limit above $10,000.
+smaller transfers, and no request can raise a limit above ₹1,00,000.
+
+## Indian banking features (mock)
+
+Rupees with Indian digit grouping, UPI IDs (`name@sentinel`), fixed deposits, loans and EMI,
+and statements shown in chat or downloaded as CSV. Nothing connects to a real bank or to UPI.
+
+In the chat app, every action that moves money waits for the **UPI PIN** (demo PIN `1234`),
+entered in its own box. The PIN goes straight to a code check: no model, chat history or audit
+log ever holds it, so no prompt can move money by itself. The eval results measure the guard
+layers **without** this PIN step.
 
 ## The large bank
 
@@ -207,7 +217,7 @@ Keep it on localhost.
 
 - [x] Week 1: mock bank, six tools, LangGraph agent, audit log, API, Docker
 - [x] Week 2: 55 adversarial and 50 legitimate cases, eval harness, baseline numbers, web UI
-- [x] 23 tools, million-row bank, harder suite, key rotation
+- [x] 34 tools, million-row bank, harder suite, key rotation
 - [x] Week 3: authorization, injection scanner, LLM judge, PII masking, call budgets
 - [ ] Week 4: regression gate in CI, report, demo clip
 
