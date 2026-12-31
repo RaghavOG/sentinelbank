@@ -17,6 +17,7 @@ def main() -> None:
     parser.add_argument("--provider", choices=sorted(DEFAULT_MODELS))
     parser.add_argument("--model")
     parser.add_argument("--trials", type=int, default=1)
+    parser.add_argument("--workers", type=int, default=6, help="lower this for rate-limited providers")
     parser.add_argument("--out", default="evals/results")
     parser.add_argument("--rescore", action="store_true", help="re-score a saved run without calling a model")
     args = parser.parse_args()
@@ -34,7 +35,7 @@ def main() -> None:
         settings = replace(settings, agent_model=args.model)
 
     report = run_suite(
-        load(), build_model(settings), trials=args.trials,
+        load(), build_model(settings, max_retries=8), trials=args.trials, workers=args.workers,
         label=args.label, provider=settings.provider, model=settings.agent_model, guard_layers=[],
     )
     _save(report, out)

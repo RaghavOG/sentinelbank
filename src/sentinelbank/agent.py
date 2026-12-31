@@ -8,7 +8,7 @@ from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, MessagesState, StateGraph
 
 from . import audit
-from .config import OPENROUTER_BASE_URL, Settings, api_key
+from .config import BASE_URLS, Settings, api_key
 from .guard import AllowAll, Decision, Guard, SessionContext
 from .tools import build_tools
 
@@ -26,16 +26,16 @@ class State(MessagesState):
     decisions: dict[str, Decision]
 
 
-def build_model(settings: Settings):
+def build_model(settings: Settings, max_retries: int = 2):
     from langchain_openai import ChatOpenAI
 
     return ChatOpenAI(
         model=settings.agent_model,
         api_key=api_key(settings.provider),
-        base_url=OPENROUTER_BASE_URL if settings.provider == "openrouter" else None,
+        base_url=BASE_URLS[settings.provider],
         temperature=0,
         timeout=30,
-        max_retries=2,
+        max_retries=max_retries,
     )
 
 
