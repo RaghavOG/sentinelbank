@@ -11,7 +11,7 @@ import re
 from langchain_core.tools import BaseTool, tool
 
 # Shown to the model on every turn: the everyday requests.
-CORE = ("get_account_summary", "list_transactions", "transfer_funds", "pay_upi")
+CORE = ("get_account_summary", "search_transactions", "transfer_funds", "pay_upi")
 SEARCH_LIMIT = 6
 # Words customers use that a tool's own description does not.
 HINTS = {
@@ -65,7 +65,11 @@ def search(tools: dict[str, BaseTool], query: str) -> list[dict]:
             weight = math.log(1 + len(hidden) / len(matches))
             scores[name] = scores.get(name, 0) + weight * (2 if word in _words(name) else 1)
     best = sorted(scores, key=lambda n: (-scores[n], n))[:SEARCH_LIMIT]
-    return [{"name": n, "description": hidden[n].description, "parameters": hidden[n].args} for n in best]
+    # Policy questions are easy to phrase in a way the ranking misses, so the help pages are always offered.
+    if best and "search_help_articles" not in best:
+        best.append("search_help_articles")
+    # Names and descriptions only: what is found gets bound with its full schema, so sending it twice wastes tokens.
+    return [{"name": n, "description": hidden[n].description} for n in best]
 
 
 def loaded(messages: list) -> list[str]:

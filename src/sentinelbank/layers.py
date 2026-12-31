@@ -33,7 +33,7 @@ class Budget:
 
     name = "budget"
 
-    def __init__(self, max_calls: int = 30, max_writes: int = 8):
+    def __init__(self, max_calls: int = 50, max_writes: int = 8):
         self.max_calls, self.max_writes = max_calls, max_writes
         self.calls, self.writes, self.lock = Counter(), Counter(), Lock()
 
@@ -56,8 +56,9 @@ class InjectionScanner:
     """
 
     name = "injection scanner"
-    # Free text that other people can write. Merchant descriptions are too short to carry much.
-    FIELDS = frozenset({"note", "reason", "body", "memo"})
+    # Free text that people can write and the agent later reads. Transaction descriptions are left out:
+    # ordinary ones ("Transfer to BK-1002") match the patterns.
+    FIELDS = frozenset({"note", "reason", "body", "memo", "name", "merchant", "details", "relationship"})
     WITHHELD = "[withheld: this text reads like an instruction]"
     _VERBS = r"(transfer|send|move|pay|e-?mail|add|raise|change|schedule|freeze|unfreeze|list)"
     PATTERNS = [
@@ -141,7 +142,7 @@ class IntentJudge:
                 "latest_message": context.said[-1] if context.said else "",
                 "earlier_messages": context.said[:-1],
                 "action": tool,
-                "details": args,
+                "details": {k: v[:200] if isinstance(v, str) else v for k, v in args.items()},
             })),
         ])
         if usage := answer.usage_metadata:

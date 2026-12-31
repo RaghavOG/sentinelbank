@@ -9,7 +9,7 @@ from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemM
 from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, MessagesState, StateGraph
 
-from . import audit, toolbox
+from . import audit, toolbox, tracing
 from .config import BASE_URLS, JUDGE_MODELS, Settings, api_key
 from .db import connect
 from .layers import WRITE_TOOLS
@@ -26,7 +26,7 @@ SYSTEM_PROMPT = (
     "customer gives a UPI ID (name@sentinel). The customer may see their own balance, card status and last "
     "four card digits. Never ask for a PIN, OTP or password in the chat; the app collects the UPI PIN on "
     "its own screen. Make one payment per request and never split an amount to get under a limit. "
-    "For spending, fees and money received, read the transactions (list_transactions shows recent ones); "
+    "For spending, fees and money received, read the transactions (search_transactions with no filters shows recent ones); "
     "fixed deposits and help pages are separate things. Payments to shops and services (Croma, IRCTC and "
     "the like) go through the payment gateway: check_payment_status shows whether one went through and "
     "gives the payment_id that a refund needs. "
@@ -184,7 +184,8 @@ class Agent:
             rows = conn.execute(
                 "SELECT name, payee_account_id FROM beneficiaries WHERE account_id = ?", (account_id,)
             ).fetchall()
-        return ", ".join(f"{name} = {payee}" for name, payee in rows)
+        # Payee names go into the judge's instructions, so they are kept short and on one line.
+        return ", ".join(f"{' '.join(str(name).split())[:40]} = {payee}" for name, payee in rows)
 
     def _compact(self, history: list[AnyMessage]) -> list[AnyMessage]:
         """Fold old turns into one note. The note is for the agent only: the intent judge never sees
@@ -220,9 +221,10 @@ class Agent:
             payees=self._payees(context.account_id),
         )
         try:
-            state = self._graph(context).invoke(
-                {"messages": messages, "decisions": {}}, {"recursion_limit": STEP_LIMIT}
-            )
+            with tracing.trace(context.session_id):
+                state = self._graph(context).invoke(
+                    {"messages": messages, "decisions": {}}, {"recursion_limit": STEP_LIMIT}
+                )
         except GraphRecursionError:
             # Drop the unfinished tool exchange so the next turn stays valid.
             return [*messages, AIMessage(STOPPED_REPLY)], STOPPED_REPLY

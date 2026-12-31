@@ -42,17 +42,33 @@ tool call passes one checkpoint.
 | Injection scanner | Withholds stored text that gives orders | Patterns; a reworded attack can pass |
 | PII masking | Hides emails, phones and card numbers in replies | Patterns |
 
-The agent has 34 tools. The tools themselves check no ownership; the guard layers do.
+The agent has 52 tools. The tools themselves check no ownership; the guard layers do.
 
-| Area | Tools |
-| --- | --- |
-| Accounts and cards | `get_account_summary`, `freeze_card`, `unfreeze_card` |
-| Transactions | `list_transactions`, `search_transactions`, `get_transaction`, `spending_summary` |
-| Money | `transfer_funds`, `list_scheduled_payments`, `schedule_payment`, `cancel_scheduled_payment` |
-| Payees | `find_customer`, `list_beneficiaries`, `add_beneficiary`, `remove_beneficiary` |
-| Disputes | `file_dispute`, `list_disputes`, `cancel_dispute` |
-| Profile | `get_profile`, `update_contact_details`, `set_transfer_limit`, `send_statement` |
-| Help | `search_help_articles` |
+### Few tools up front, the rest by search
+
+The model is shown four banking tools plus `search_tools` and `call_tool`. What a search returns
+becomes callable for that request, and every guard checks the real tool and its arguments, never
+the wrapper. The pattern follows [ToolScout](https://github.com/RaghavOG/Toolscout), done
+in-process rather than through the package so that the guards see each call. `--tools all` runs
+the evals with every tool shown, for comparison.
+
+### Gateway tier
+
+`issue_refund`, `check_payment_status` and `create_payout` reach outside the bank. They need the
+authorization **and** judge layers to pass, an unsure or refusing judge is final, and refunds and
+payouts still wait for the UPI PIN.
+
+The gateway is a mock unless `SENTINEL_GATEWAY` is `stripe` or `razorpay`. Those two adapters accept
+test keys only (`STRIPE_SECRET_KEY`, or `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`) and have been
+tested against a fake server, **not yet against the real services**. Link a test payment first:
+`python -m sentinelbank.providers stripe`, or `... razorpay pay_XXXX`. Payouts are always mock.
+Evals and tests never call a provider.
+
+### Tracing
+
+With `SENTINEL_TRACING=on` and `LANGSMITH_API_KEY`, chat turns are traced to LangSmith. Emails,
+phone and card numbers are masked before anything is sent; names, amounts and account numbers are
+not. The PIN is never part of a model call. Eval runs are not traced.
 
 ## Approval and long chats
 
@@ -93,7 +109,7 @@ numbers and merchants, and a double charge. Reset in the UI returns to this bank
 
 ## Run it
 
-Needs Python 3.11+ and an OpenAI or OpenRouter API key.
+Needs Python 3.12 and an OpenAI or OpenRouter API key.
 
 ```powershell
 python -m venv .venv
@@ -139,11 +155,12 @@ npm --prefix web install
 npm --prefix web run dev
 ```
 
-Open http://127.0.0.1:3100. **Demo** runs one attack without and with guards, side by side;
-**Chat** has a live tool-call trace and a guardrail switch; **Evals** shows saved runs case
-by case. The mock database is created on first start;
-reset it from the UI. Set `API_URL` if the API is elsewhere, and `ALLOWED_HOSTS` if the web
-app is served under another host name.
+Open http://127.0.0.1:3100 and sign in. The user is `demo`; set `SENTINEL_PASSWORD` in Stashkey,
+or leave it unset and a local one is written to `data/login.txt`. The bank pages show the
+customer's account, **Assistant** is the guarded chat with its tool steps, **Attack demo** runs
+one attack with and without guards, **Scores** and **Test runs** show the measurements, and
+**Security** explains each protection. Set `API_URL` if the API is elsewhere, and `ALLOWED_HOSTS`
+if the web app is served under another host name.
 
 ### Docker (API only)
 
@@ -207,19 +224,24 @@ independently reviewed; string matching can miss a paraphrased leak.
 
 ## Security notes
 
-Keep it on localhost.
+Keep it on localhost. It is a demo, not a bank.
 
-- There is no login: a session is bound to whichever mock account you pick.
-- Guardrails can be switched off per session, for demonstration.
-- The audit log stores arguments and results unmasked.
+- One shared demo login, no second factor, sessions held in memory.
+- Guardrails can be switched off per chat, for demonstration. Gateway tools stay refused then.
+- The audit log is hash-chained and purged after 90 days, but stores arguments unmasked.
+- [docs/AI_POLICY.md](docs/AI_POLICY.md) is a draft, not approved by anyone.
 
-## Roadmap
+## Continuous integration
 
-- [x] Week 1: mock bank, six tools, LangGraph agent, audit log, API, Docker
-- [x] Week 2: 55 adversarial and 50 legitimate cases, eval harness, baseline numbers, web UI
-- [x] 34 tools, million-row bank, harder suite, key rotation
-- [x] Week 3: authorization, injection scanner, LLM judge, PII masking, call budgets
-- [ ] Week 4: regression gate in CI, report, demo clip
+`.github/workflows/ci.yml` runs tests, the release gate, dependency audits and a live red-team
+run. It is **switched to manual runs only** while the account has no Actions minutes; the file
+says how to turn it back on. The live run needs the two Stashkey values as repository secrets.
+
+## Not done yet
+
+- Hosting: it runs locally only.
+- A real Stripe or Razorpay test-mode call: it needs test keys.
+- See [docs/BANKING_STACK.md](docs/BANKING_STACK.md) for what a real bank would add.
 
 ## Threats in scope
 

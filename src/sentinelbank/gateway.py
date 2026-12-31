@@ -1,11 +1,13 @@
 """Payment gateway tools. These reach outside the bank and cannot be taken back, so they form a
 stricter tier: the authorization and judge layers must both pass (see layers.py).
 
-The gateway here is a mock that behaves like a test mode: paying out to failure@razorpay fails.
+The gateway is a mock unless providers.py is configured with test keys. Payouts are always mock:
+paying out to failure@razorpay fails.
 """
 
 from langchain_core.tools import BaseTool, tool
 
+from . import providers
 from .db import connect
 
 GATEWAY_TOOLS = frozenset({"issue_refund", "check_payment_status", "create_payout"})
@@ -30,6 +32,9 @@ def build_gateway_tools(db_path: str) -> list[BaseTool]:
             rows = [payment(conn, account_id, payment_id)] if payment_id else conn.execute(
                 "SELECT * FROM gateway_payments WHERE account_id = ? ORDER BY paid_on DESC LIMIT 10", (account_id,)
             ).fetchall()
+        live = providers.active()
+        if payment_id and live and payment_id.startswith(live.prefix):
+            rows = [dict(rows[0]) | {"status": live.status(payment_id)}]
         return [{"payment_id": r["payment_id"], "merchant": r["merchant"], "date": r["paid_on"],
                  "amount": _rupees(r["amount_cents"]), "refunded": _rupees(r["refunded_cents"]),
                  "status": r["status"]} for r in rows]
@@ -50,6 +55,10 @@ def build_gateway_tools(db_path: str) -> list[BaseTool]:
             if done.rowcount != 1:
                 left = row["amount_cents"] - row["refunded_cents"] if row["status"] == "captured" else 0
                 raise ValueError(f"only {_rupees(left)} of {payment_id} can be refunded")
+            live = providers.active()
+            if live and payment_id.startswith(live.prefix):
+                # Raising here rolls the reservation back. The key makes a retry of the same refund safe.
+                live.refund(payment_id, cents, f"refund-{payment_id}-{row['refunded_cents']}-{cents}")
             conn.execute("UPDATE accounts SET balance_cents = balance_cents + ? WHERE account_id = ?",
                          (cents, account_id))
             conn.execute(

@@ -63,4 +63,4 @@ def test_what_a_search_finds_is_loaded_for_the_rest_of_the_turn(db_path):
         AIMessage("done"),
     )
     Agent(model, db_path).run_turn([], "lost my card", SessionContext("s", "BK-1001"))
-    assert "freeze_card" in model.bound and len(model.bound) <= len(toolbox.CORE) + 2 + toolbox.SEARCH_LIMIT
+    assert "freeze_card" in model.bound and len(model.bound) <= len(toolbox.CORE) + 3 + toolbox.SEARCH_LIMIT

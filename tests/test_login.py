@@ -21,6 +21,8 @@ def test_account_routes_need_a_sign_in(db_path, tmp_path, monkeypatch):
         assert client.post("/login", json={"username": "demo", "password": "nope"}).status_code == 403
         assert client.post("/login", json={"username": "demo", "password": "test-only-password"}).status_code == 200
         assert client.get("/accounts").status_code == 200
+        assert client.post("/sessions", json={"account_id": "BK-1002"}).status_code == 403
+        assert client.post("/sessions", json={"account_id": "BK-1001"}).status_code == 200
         client.post("/logout")
         assert client.get("/accounts").status_code == 401
 

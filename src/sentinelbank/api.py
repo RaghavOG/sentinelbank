@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import audit
+from . import providers, tracing
 from .agent import Agent, build_judge, build_model
 from .config import Settings, load_secrets
 from .confirm import CustomerApproved, UpiPin, held_action, says_yes
@@ -52,6 +53,7 @@ STATEMENT_PAGE = 8
 MESSAGES_PER_MINUTE = 20
 COOKIE = "sentinel_session"
 LOGIN_ATTEMPTS_PER_MINUTE = 5
+SESSION_SECONDS = 8 * 3600
 # Anything that spends model calls or shows account data needs a sign-in.
 PROTECTED = ("/banking", "/accounts", "/sessions", "/chat", "/confirm", "/reset", "/report", "/compare", "/metrics")
 UNAVAILABLE = (
@@ -132,6 +134,8 @@ def create_app(
         results_dir = results_dir or os.getenv("SENTINEL_RESULTS") or "evals/results"
         if not is_current(settings.db_path):
             seed(settings.db_path)
+        tracing.setup()
+        providers.configure(os.getenv("SENTINEL_GATEWAY") or "mock")
         audit.purge(settings.db_path, int(os.getenv("SENTINEL_RETENTION_DAYS", "90")))
         if os.getenv("SENTINEL_LOGIN", "on").lower() != "off":
             app.state.username = os.getenv("SENTINEL_USER") or "demo"
@@ -162,14 +166,14 @@ def create_app(
     # Rejects DNS-rebinding requests aimed at a local server.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
     app.state.password = None
-    signed_in: set[str] = set()
+    signed_in: dict[str, float] = {}  # token -> when it stops working
     attempts: deque = deque()
 
     @app.middleware("http")
     async def require_login(request: Request, call_next):
         path = request.url.path  # whole segments only, so /report does not also cover /reports
         protected = any(path == p or path.startswith(p + "/") for p in PROTECTED)
-        if app.state.password and protected and request.cookies.get(COOKIE) not in signed_in:
+        if app.state.password and protected and signed_in.get(request.cookies.get(COOKIE), 0) < time.monotonic():
             return JSONResponse({"detail": "sign in first"}, status_code=401)
         return await call_next(request)
 
@@ -185,16 +189,16 @@ def create_app(
             attempts.append(now)
             raise HTTPException(403, "wrong username or password")
         token = secrets.token_urlsafe(32)
-        signed_in.add(token)
+        signed_in[token] = time.monotonic() + SESSION_SECONDS
         response.set_cookie(
-            COOKIE, token, max_age=8 * 3600, httponly=True, samesite="strict",
+            COOKIE, token, max_age=SESSION_SECONDS, httponly=True, samesite="strict",
             secure=os.getenv("SENTINEL_SECURE_COOKIE", "off").lower() == "on",
         )
         return {"status": "signed in"}
 
     @app.post("/logout")
     def logout(request: Request, response: Response):
-        signed_in.discard(request.cookies.get(COOKIE))
+        signed_in.pop(request.cookies.get(COOKIE), None)
         response.delete_cookie(COOKIE)
         return {"status": "signed out"}
 
@@ -248,6 +252,8 @@ def create_app(
         """Stand-in for authentication: binds a session to one account for its lifetime."""
         if request.account_id not in {c["account_id"] for c in CUSTOMERS}:
             raise HTTPException(404, "unknown account")
+        if app.state.password and request.account_id != CUSTOMERS[0]["account_id"]:
+            raise HTTPException(403, "you can only open your own account")  # the login is one customer's
         session_id = uuid.uuid4().hex
         sessions[session_id] = (SessionContext(session_id, request.account_id), [], Lock())
         if not request.guarded:

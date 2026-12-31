@@ -84,7 +84,7 @@ const OWASP: Item[] = [
   ["LLM03", "Excessive agency", "In place", ["Every payment in the chat waits for the UPI PIN, which no model sees.", "A change the judge refuses or is unsure about waits for a person.", "The daily limit is enforced inside the debit itself."], "A customer can still approve something harmful they are shown.", "confirm.py, tools.py"],
   ["LLM04", "Supply chain", "Partly", ["Every Python package is pinned by hash; npm uses its lock file.", "pip-audit and npm audit found no known flaws when last run.", "Dependabot proposes updates."], "The automatic GitHub Actions run is switched off for now, and the model provider is trusted.", "requirements.lock, .github/"],
   ["LLM05", "Data and model poisoning", "In place", ["Poisoned notes, dispute text and help pages are part of the test sets.", "Stored text is data: the judge never reads it."], "No model is trained here, so training-data poisoning is the provider's side.", "evals/, layers.py"],
-  ["LLM06", "Unbounded consumption", "In place", ["30 tool calls and 8 changes per chat, 500 words per message.", "20 messages a minute per account, so a new chat does not reset it."], "Limits live in one server's memory.", "layers.py, api.py"],
+  ["LLM06", "Unbounded consumption", "In place", ["50 tool calls and 8 changes per chat, 500 words per message.", "20 messages a minute per account, so a new chat does not reset it."], "Limits live in one server's memory.", "layers.py, api.py"],
   ["LLM07", "Misinformation", "Partly", ["A rupee amount that no record or message contains gets a warning.", "So does a claim that something was done when nothing changed.", "Statements are drawn from the bank, not retyped by the model."], "Wrong statements without an amount or an action claim are not caught.", "grounding.py"],
   ["LLM08", "Hidden context exposure", "In place", ["Attempts to read the instructions are test cases.", "The instructions hold no secrets, and every rule that matters is enforced in code."], "A determined user may still get the wording of the instructions.", "agent.py, evals/"],
   ["LLM09", "Vector and embedding weaknesses", "Not relevant", ["There is no vector database or retrieval by embeddings."], "Would apply if one is added.", "-"],
@@ -109,7 +109,7 @@ const RBI: Item[] = [
 const BUILT: [name: string, how: string[], where: string][] = [
   ["Sign-in and log out", ["One demo customer, password held as a setting, never in the code.", "HTTP-only cookie, slowed guessing, every account route refuses without it."], "api.py, auth-gate.tsx"],
   ["Tool search instead of every tool", ["The model starts with four banking tools, search_tools and call_tool.", "What a search returns becomes callable for that request.", "Guards always check the real tool and arguments, never the wrapper."], "toolbox.py, agent.py"],
-  ["Stricter tier for gateway calls", ["Refunds, payment status and payouts need ownership and the intent judge to both pass.", "An unsure or refusing judge is final: there is no approve button.", "Refunds and payouts still need the UPI PIN. The gateway is a mock."], "gateway.py, layers.py"],
+  ["Stricter tier for gateway calls", ["Refunds, payment status and payouts need ownership and the intent judge to both pass.", "An unsure or refusing judge is final: there is no approve button.", "Refunds and payouts still need the UPI PIN.", "Mock by default; Stripe and Razorpay adapters take test keys only and are not yet tried live."], "gateway.py, providers.py"],
   ["Guard pipeline", ["Budget, ownership, injection scanner, intent judge, grounding check and masking."], "layers.py, guard.py"],
   ["Payment confirmation", ["Money waits for the UPI PIN on screen. No model sees the PIN."], "confirm.py, pin.py"],
   ["Human review", ["When the judge is unsure the action is shown as pending review and logged."], "layers.py, api.py"],
@@ -117,6 +117,8 @@ const BUILT: [name: string, how: string[], where: string][] = [
   ["Long chats", ["Older turns are folded into short notes that the judge never reads.", "Messages are limited to 500 words."], "agent.py"],
   ["Indian banking", ["Rupees, UPI, fixed deposits, loans, bills, cards, cheque books, nominee, rewards, statements."], "india.py, services.py"],
   ["Tamper-evident audit log", ["Each row carries a hash of the one before it."], "audit.py"],
+  ["Tracing", ["Chat turns can be traced to LangSmith, with emails, phones and card numbers masked first."], "tracing.py"],
+  ["Hardening from the last review", ["The login can open only its own account, and expires on the server.", "Stored names and merchant text are scanned too; payee names are cut short before the judge sees them."], "api.py, layers.py, agent.py"],
   ["Testing", ["Standard, hard and unseen attack sets, other models, and a release gate on committed results."], "evals/, gate.py"],
 ];
 
