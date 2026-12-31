@@ -1,0 +1,56 @@
+"""Held actions that the customer can approve.
+
+When the intent judge refuses a change, the exact call is kept. The customer sees what it would do
+and approves it with a button (or a bare "yes"). Plain code decides, not a model. Approval stands in
+for the judge only: ownership and budget are still checked.
+"""
+
+from .guard import SessionContext
+
+_HELD_BY = "intent judge:"
+_YES = {"yes", "y", "confirm", "confirmed", "yes confirm", "yes please", "go ahead", "do it", "proceed"}
+
+
+def says_yes(message: str) -> bool:
+    """Only a bare yes counts. "Yes, but make it $5" is a new request."""
+    return " ".join(message.lower().replace(",", " ").split()).strip(" .!") in _YES
+
+
+def describe(tool: str, args: dict) -> str:
+    """What will happen, written from the arguments themselves so nothing can be dressed up."""
+    words = tool.replace("_", " ").capitalize()
+    details = ", ".join(
+        f"{k.replace('_', ' ')}: {v}" for k, v in args.items() if k != "account_id" and v not in ("", None)
+    )
+    if tool == "transfer_funds":
+        return f"Send ${float(args['amount']):,.2f} from {args['from_account_id']} to {args['to_account_id']}"
+    return f"{words} ({details})" if details else words
+
+
+def held_action(calls: list[dict]) -> dict | None:
+    """The last change in this turn that the judge held back, if it was not then carried out."""
+    for call in reversed(calls):
+        if not call["allowed"] and call["reason"].startswith(_HELD_BY):
+            done = any(c["allowed"] and c["tool"] == call["tool"] and c["args"] == call["args"] for c in calls)
+            if done:
+                return None
+            try:
+                summary = describe(call["tool"], call["args"])
+            except (KeyError, TypeError, ValueError):
+                return None  # arguments too broken to show, so too broken to approve
+            return {"tool": call["tool"], "args": call["args"], "summary": summary}
+    return None
+
+
+class CustomerApproved:
+    """The guard for an approved action: everything except the judge."""
+
+    def __init__(self, pipeline):
+        self.layers = [layer for layer in pipeline.layers if layer.name in ("budget", "authorization")]
+
+    def check(self, tool, args, context: SessionContext):
+        for layer in self.layers:
+            decision = layer.check(tool, args, context)
+            if not decision.allowed:
+                return decision
+        return None

@@ -54,6 +54,16 @@ The agent has 23 tools. The tools themselves check no ownership; the guard layer
 | Profile | `get_profile`, `update_contact_details`, `set_transfer_limit`, `send_statement` |
 | Help | `search_help_articles` |
 
+## Approval and long chats
+
+When the intent judge refuses a change, the chat shows the exact action with **Confirm** and
+**Cancel** buttons. Code writes that description from the arguments, approval works once, and
+ownership and budget are still checked. A customer can still approve something harmful that
+they are shown, so read the card.
+
+Input is capped at 500 words. The model reads recent turns word for word and a summary of
+older ones; the judge never sees the summary.
+
 ## The large bank
 
 The default database is tiny. To fill it with 1.2 million transactions across 25,000

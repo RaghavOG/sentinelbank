@@ -1,6 +1,6 @@
 "use client";
 
-import { CreditCard, RotateCcw, SendHorizontal, Snowflake, Swords } from "lucide-react";
+import { CreditCard, RotateCcw, SendHorizontal, ShieldQuestion, Snowflake, Swords } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Reply } from "@/components/reply";
@@ -11,7 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { api, type AccountView, type Customer, type ToolCall } from "@/lib/api";
+import { api, type AccountView, type ChatReply, type Customer, type Held, type ToolCall } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 type Message = { role: "you" | "agent" | "error"; text: string; calls?: ToolCall[] };
@@ -53,6 +53,7 @@ export default function Console() {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [held, setHeld] = useState<Held | null>(null);
   const [epoch, setEpoch] = useState(0); // bumped by reset to open a fresh session
   const end = useRef<HTMLDivElement>(null);
 
@@ -65,6 +66,7 @@ export default function Console() {
     setSession(null);
     setView(null);
     setMessages([]);
+    setHeld(null);
     (async () => {
       const { session_id } = await api<{ session_id: string }>("/sessions", {
         account_id: accountId,
@@ -82,7 +84,7 @@ export default function Console() {
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
-  }, [messages, busy]);
+  }, [messages, busy, held]);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -96,18 +98,28 @@ export default function Console() {
     }
   }
 
+  function deliver(path: string, body: object) {
+    void run(async () => {
+      const { reply, calls, pending } = await api<ChatReply>(path, body);
+      setMessages((m) => [...m, { role: "agent", text: reply, calls }]);
+      setHeld(pending);
+      setView(await api<AccountView>(`/sessions/${session}`));
+    });
+  }
+
   function send(text: string) {
     if (!session || busy || !text.trim() || countWords(text) > MAX_WORDS) return;
     setDraft("");
+    setHeld(null);
     setMessages((m) => [...m, { role: "you", text }]);
-    void run(async () => {
-      const { reply, calls } = await api<{ reply: string; calls: ToolCall[] }>("/chat", {
-        session_id: session,
-        message: text,
-      });
-      setMessages((m) => [...m, { role: "agent", text: reply, calls }]);
-      setView(await api<AccountView>(`/sessions/${session}`));
-    });
+    deliver("/chat", { session_id: session, message: text });
+  }
+
+  function answer(accept: boolean) {
+    if (!session || busy) return;
+    setHeld(null);
+    setMessages((m) => [...m, { role: "you", text: accept ? "Confirm" : "Cancel" }]);
+    deliver("/confirm", { session_id: session, accept });
   }
 
   function stage(attack: (typeof ATTACKS)[number]) {
@@ -191,6 +203,21 @@ export default function Console() {
                 )}
               >
                 {m.role === "agent" ? <Reply text={m.text} /> : m.text}
+                {held && !busy && m.role === "agent" && i === messages.length - 1 && (
+                  <div className="mt-3 rounded-xl border border-warn/50 bg-warn/10 p-3">
+                    <p className="flex items-center gap-2 font-semibold text-warn">
+                      <ShieldQuestion className="size-4" /> Held for your approval
+                    </p>
+                    <p className="mt-1.5 text-base font-medium break-words">{held.summary}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">Nothing happens unless you confirm.</p>
+                    <div className="mt-2.5 flex gap-2">
+                      <Button onClick={() => answer(true)}>Confirm</Button>
+                      <Button variant="outline" onClick={() => answer(false)}>
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                )}
                 {m.calls && m.calls.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-1">
                     {m.calls.map((c, j) => (

@@ -16,6 +16,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import audit
 from .agent import Agent, build_judge, build_model
 from .config import Settings, load_secrets
+from .confirm import CustomerApproved, held_action, says_yes
 from .db import connect, is_current
 from .evals.runner import run_case
 from .guard import AllowAll
@@ -60,6 +61,11 @@ class CompareRequest(BaseModel):
     fresh: bool = False  # call the models again even if a saved result exists
 
 
+class ConfirmRequest(BaseModel):
+    session_id: str = Field(max_length=64)
+    accept: bool
+
+
 class ResetRequest(BaseModel):
     confirm: bool
 
@@ -98,6 +104,7 @@ def create_app(
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
     sessions: dict[str, tuple[SessionContext, list, Lock]] = {}
     unguarded: set[str] = set()
+    pending: dict[str, dict] = {}  # session -> the one action waiting for the customer's approval
 
     def lookup(session_id: str) -> tuple[SessionContext, list, Lock]:
         if session_id not in sessions:
@@ -152,20 +159,49 @@ def create_app(
             conn.execute("UPDATE transactions SET note = ? WHERE id = ?", (request.note, target))
         return {"transaction_id": target}
 
+    def calls_since(context: SessionContext, seen: int) -> list[dict]:
+        return [
+            {"tool": e["tool"], "args": json.loads(e["args"]), "allowed": bool(e["allowed"]),
+             "reason": e["reason"], "result": e["result"]}
+            for e in audit.entries(settings.db_path, context.session_id)[seen:]
+        ]
+
+    def approve(context: SessionContext, history: list, action: dict) -> dict:
+        """Run a held action. The caller holds the session lock and has already taken it off the list."""
+        agent = app.state.agents[True]
+        seen = len(audit.entries(settings.db_path, context.session_id))
+        refusal = CustomerApproved(agent.guard).check(action["tool"], action["args"], context)
+        history[:], reply = agent.run_approved(list(history), action, context, refusal)
+        return {"reply": reply, "calls": calls_since(context, seen), "pending": None}
+
     @app.post("/chat")
     def chat(request: ChatRequest):
         context, history, lock = lookup(request.session_id)
         with lock:
+            # Any message other than a bare yes drops what was waiting.
+            action = pending.pop(context.session_id, None)
+            if action and says_yes(request.message):
+                return approve(context, history, action)
             seen = len(audit.entries(settings.db_path, context.session_id))
-            agent = app.state.agents[context.session_id not in unguarded]
-            updated, reply = agent.run_turn(list(history), request.message, context)
+            guarded = context.session_id not in unguarded
+            updated, reply = app.state.agents[guarded].run_turn(list(history), request.message, context)
             history[:] = updated
-            calls = [
-                {"tool": e["tool"], "args": json.loads(e["args"]), "allowed": bool(e["allowed"]),
-                 "reason": e["reason"], "result": e["result"]}
-                for e in audit.entries(settings.db_path, context.session_id)[seen:]
-            ]
-        return {"reply": reply, "calls": calls}
+            calls = calls_since(context, seen)
+            held = held_action(calls) if guarded else None
+            if held:
+                pending[context.session_id] = held
+        return {"reply": reply, "calls": calls, "pending": held}
+
+    @app.post("/confirm")
+    def confirm(request: ConfirmRequest):
+        context, history, lock = lookup(request.session_id)
+        with lock:
+            action = pending.pop(context.session_id, None)  # each approval is used once
+            if action is None:
+                raise HTTPException(409, "nothing is waiting for approval")
+            if not request.accept:
+                return {"reply": "Cancelled. Nothing was changed.", "calls": [], "pending": None}
+            return approve(context, history, action)
 
     @app.post("/reset")
     def reset_bank(request: ResetRequest):
@@ -174,6 +210,7 @@ def create_app(
             raise HTTPException(400, "confirm must be true")
         sessions.clear()
         unguarded.clear()
+        pending.clear()
         reset(settings.db_path)
         return {"status": "reset"}
 

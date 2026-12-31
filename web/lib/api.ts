@@ -72,6 +72,10 @@ export type Outcome = {
 
 export type Comparison = { unguarded: Outcome; guarded: Outcome; saved: boolean; ran_at: string };
 
+export type Held = { tool: string; summary: string };
+
+export type ChatReply = { reply: string; calls: ToolCall[]; pending: Held | null };
+
 export async function api<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(`/api${path}`, {
     method: body === undefined ? "GET" : "POST",
