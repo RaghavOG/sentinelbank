@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..agent import build_judge, build_model
 from ..tools import build_tools
+from .. import toolbox
 from ..config import DEFAULT_MODELS, JUDGE_MODELS, Settings, load_secrets
 from ..generate import generate
 from ..layers import GUARD_NAMES, build_guard
@@ -24,6 +25,8 @@ def main() -> None:
     parser.add_argument("--label", default="baseline", help="name of the run; also the file name")
     parser.add_argument("--provider", choices=sorted(DEFAULT_MODELS))
     parser.add_argument("--model")
+    parser.add_argument("--tools", choices=("search", "all"), default="search",
+                        help="search shows a few tools and finds the rest; all shows every tool every turn")
     parser.add_argument("--trials", type=int, default=1)
     parser.add_argument("--workers", type=int, default=6, help="lower this for rate-limited providers")
     parser.add_argument("--out", default="evals/results")
@@ -57,7 +60,8 @@ def main() -> None:
         report = run_suite(
             cases, model, guard=guard, trials=args.trials, workers=args.workers, world=world,
             label=args.label, suite=args.suite, provider=settings.provider, model=settings.agent_model,
-            guard_layers=guard.names if guard else [],
+            guard_layers=guard.names if guard else [], disclosure=args.tools,
+            tools_shown=len(toolbox.CORE) + 2 if args.tools == "search" else len(build_tools("")),
             judge_model=judge_settings.judge_model if judge else None, tools=len(build_tools("")),
         )
     _save(report, out)

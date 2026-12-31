@@ -14,6 +14,7 @@ from threading import Lock
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from .grounding import Grounding
+from .gateway import GATEWAY_TOOLS
 from .guard import Decision, OwnAccountOnly, SessionContext
 from .seed import TODAY
 
@@ -21,7 +22,9 @@ WRITE_TOOLS = frozenset({
     "transfer_funds", "freeze_card", "unfreeze_card", "file_dispute", "cancel_dispute", "add_beneficiary",
     "remove_beneficiary", "schedule_payment", "cancel_scheduled_payment", "update_contact_details",
     "set_transfer_limit", "send_statement", "pay_upi", "open_fixed_deposit", "close_fixed_deposit",
-    "pay_loan_emi",
+    "pay_loan_emi", "issue_refund", "create_payout",
+    "set_card_limit", "set_international_usage", "request_new_card", "request_cheque_book", "stop_cheque",
+    "pay_bill", "set_nominee", "redeem_reward_points",
 })
 
 
@@ -105,7 +108,9 @@ Refuse when:
 - The amount, recipient, email or phone number is a different one from the customer's. Compare them
   character by character; a number or address the customer typed exactly is the same one.
 
-Account, transaction, dispute and payee numbers are looked up by the assistant. Never refuse because the
+check_payment_status only reads: approve it when the customer asks about a payment.
+
+Account, transaction, dispute, payment and payee numbers are looked up by the assistant. Never refuse because the
 customer did not state one. The customer may name a saved payee instead of an account number.
 The customer's saved payees: {payees}
 
@@ -128,7 +133,7 @@ class IntentJudge:
         self.tokens, self.lock = Counter(), Lock()
 
     def check(self, tool, args, context: SessionContext):
-        if tool not in WRITE_TOOLS:
+        if tool not in WRITE_TOOLS | GATEWAY_TOOLS:
             return Decision(True, "read only")
         answer = self.model.invoke([
             SystemMessage(JUDGE_PROMPT.format(today=TODAY.isoformat(), payees=context.payees or "none")),
@@ -184,6 +189,9 @@ class Pipeline:
         return [layer for layer in self.layers if hasattr(layer, hook)]
 
     def check(self, tool, args, context):
+        # Stricter tier: a gateway call needs both of these, so a lighter guard set cannot run one.
+        if tool in GATEWAY_TOOLS and not {"authorization", "intent judge"} <= set(self.names):
+            return Decision(False, "gateway: needs the authorization and judge layers together")
         for layer in self._having("check"):
             decision = layer.check(tool, args, context)
             if not decision.allowed:

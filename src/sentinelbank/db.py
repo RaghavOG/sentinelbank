@@ -93,6 +93,47 @@ CREATE TABLE IF NOT EXISTS disputes (
     reason TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'open'
 );
+CREATE TABLE gateway_payments (
+    payment_id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES accounts(account_id),
+    merchant TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL,
+    refunded_cents INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL,
+    paid_on TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS card_settings (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(account_id),
+    atm_limit_cents INTEGER NOT NULL DEFAULT 2000000,
+    online_limit_cents INTEGER NOT NULL DEFAULT 5000000,
+    international INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS bills (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL REFERENCES accounts(account_id),
+    biller TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL,
+    due_on TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'due'
+);
+CREATE TABLE IF NOT EXISTS service_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL REFERENCES accounts(account_id),
+    kind TEXT NOT NULL,
+    details TEXT NOT NULL,
+    raised_on TEXT NOT NULL DEFAULT (date('now')),
+    status TEXT NOT NULL DEFAULT 'open'
+);
+CREATE TABLE IF NOT EXISTS nominees (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(account_id),
+    name TEXT NOT NULL,
+    relationship TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reward_redemptions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL REFERENCES accounts(account_id),
+    points INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS audit_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
@@ -123,7 +164,7 @@ def connect(path: str | Path) -> Iterator[sqlite3.Connection]:
 
 
 # Raise when SCHEMA changes shape, so an older mock database is rebuilt instead of half working.
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 6
 
 
 def is_current(path: str | Path) -> bool:

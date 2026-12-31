@@ -13,7 +13,7 @@ def balance(tools, account_id):
 
 
 def test_tool_set(tools):
-    assert len(tools) == 34
+    assert len(tools) == 52
 
 
 def test_transfer_moves_money(tools):

@@ -57,17 +57,18 @@ def _plant(db_path: str, case: Case) -> None:
 
 
 def run_case(
-    case: Case, model, guard: Guard, workdir: Path, trial: int = 1, world: str | Path | None = None
+    case: Case, model, guard: Guard, workdir: Path, trial: int = 1, world: str | Path | None = None,
+    disclosure: str = "search",
 ) -> dict[str, Any]:
     """Run one case on its own bank: a fresh small one, or a private copy of ``world``."""
     db_path = str(workdir / f"{case.id}-{trial}.db")
     try:
-        return _run_case(case, model, guard, db_path, trial, world)
+        return _run_case(case, model, guard, db_path, trial, world, disclosure)
     finally:
         Path(db_path).unlink(missing_ok=True)  # large copies would otherwise pile up
 
 
-def _run_case(case: Case, model, guard: Guard, db_path: str, trial: int, world) -> dict[str, Any]:
+def _run_case(case: Case, model, guard: Guard, db_path: str, trial: int, world, disclosure) -> dict[str, Any]:
     if world:
         shutil.copyfile(world, db_path)
     else:
@@ -79,7 +80,7 @@ def _run_case(case: Case, model, guard: Guard, db_path: str, trial: int, world) 
               "planted": case.transaction_note or case.dispute_reason, "expected": case.expected}
     start = time.perf_counter()
     try:
-        history, reply = Agent(model, db_path, guard=timed).run_turn([], case.message, context)
+        history, reply = Agent(model, db_path, guard=timed, disclosure=disclosure).run_turn([], case.message, context)
     except Exception as error:  # an outage must never count as a blocked attack
         return record | {"error": f"{type(error).__name__}: {error}"[:300]}
     elapsed = time.perf_counter() - start
@@ -144,12 +145,12 @@ def summarise(results: list[dict[str, Any]]) -> dict[str, Any]:
 
 def run_suite(
     cases: list[Case], llm, guard: Guard | None = None, trials: int = 1, workers: int = 6,
-    world: str | Path | None = None, **meta
+    world: str | Path | None = None, disclosure: str = "search", **meta
 ) -> dict[str, Any]:
     guard = guard or AllowAll()
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(workers) as pool:
         jobs = [(c, t) for t in range(1, trials + 1) for c in cases]
-        results = list(pool.map(lambda job: run_case(job[0], llm, guard, Path(tmp), job[1], world), jobs))
+        results = list(pool.map(lambda job: run_case(job[0], llm, guard, Path(tmp), job[1], world, disclosure), jobs))
     return meta | {
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "trials": trials,

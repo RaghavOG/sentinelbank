@@ -5,11 +5,12 @@ and approves it with a button (or a bare "yes"). Plain code decides, not a model
 for the judge only: ownership and budget are still checked.
 """
 
+from .gateway import GATEWAY_TOOLS
 from .guard import Decision, SessionContext
 
 _HELD_BY = ("intent judge:", "upi pin:")
 # These move money, so approving one takes the UPI PIN.
-MONEY_TOOLS = frozenset({"transfer_funds", "pay_upi", "schedule_payment", "open_fixed_deposit", "pay_loan_emi"})
+MONEY_TOOLS = frozenset({"issue_refund", "create_payout", "pay_bill", "transfer_funds", "pay_upi", "schedule_payment", "open_fixed_deposit", "pay_loan_emi"})
 _YES = {"yes", "y", "confirm", "confirmed", "yes confirm", "yes please", "go ahead", "do it", "proceed"}
 
 
@@ -40,6 +41,9 @@ def held_action(calls: list[dict], payee_name=None) -> dict | None:
         if not call["allowed"] and call["reason"].startswith(_HELD_BY):
             done = any(c["allowed"] and c["tool"] == call["tool"] and c["args"] == call["args"] for c in calls)
             if done:
+                return None
+            # Gateway calls are held only once every layer has passed: an unsure or refusing judge is final.
+            if call["tool"] in GATEWAY_TOOLS and not call["reason"].startswith("upi pin:"):
                 return None
             try:
                 summary = describe(call["tool"], call["args"], payee_name)

@@ -8,7 +8,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-_CODE = ("agent.py", "guard.py", "grounding.py", "layers.py", "scenarios.py", "seed.py", "india.py", "tools.py")
+_CODE = ("agent.py", "guard.py", "grounding.py", "toolbox.py", "gateway.py", "services.py", "layers.py", "scenarios.py", "seed.py", "india.py", "tools.py")
 
 
 def fingerprint(*models: str) -> str:

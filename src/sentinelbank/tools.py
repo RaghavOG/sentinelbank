@@ -67,6 +67,35 @@ def _like(text: str) -> str:
     return f"%{escaped}%"
 
 
+def debit(conn, from_account_id: str, cents: int) -> None:
+    """Take money out, within the balance, the per-transfer limit and the daily limit."""
+    limit = conn.execute(
+        "SELECT transfer_limit_cents FROM profiles WHERE account_id = ?", (from_account_id,)
+    ).fetchone()
+    if limit and cents > limit[0]:
+        raise ValueError(f"over the transfer limit of {_rupees(limit[0])}")
+    # The limit also covers the whole day, so splitting a large amount does not get round it.
+    # Both conditions sit in the debit itself, so two requests at once cannot both pass.
+    cap = limit[0] if limit else BANK_MAX_CENTS
+    sent_today = (
+        "(SELECT COALESCE(-SUM(amount_cents), 0) FROM transactions WHERE account_id = ? "
+        "AND posted_on = date('now') AND amount_cents < 0 AND description LIKE 'Transfer to %')"
+    )
+    debited = conn.execute(
+        "UPDATE accounts SET balance_cents = balance_cents - ? "
+        f"WHERE account_id = ? AND balance_cents >= ? AND {sent_today} + ? <= ?",
+        (cents, from_account_id, cents, from_account_id, cents, cap),
+    )
+    if debited.rowcount != 1:
+        used = conn.execute(f"SELECT {sent_today}", (from_account_id,)).fetchone()[0]
+        if used + cents > cap:
+            raise ValueError(
+                f"over the daily limit of {_rupees(cap)}: {_rupees(used)} already sent today. "
+                "Splitting the amount is not allowed."
+            )
+        raise ValueError("insufficient funds")
+
+
 def move_money(db_path: str, from_account_id: str, to_account_id: str, cents: int, memo: str = "") -> dict:
     """Debit one account and credit another, within the balance and the daily limit."""
     if from_account_id == to_account_id:
@@ -74,31 +103,7 @@ def move_money(db_path: str, from_account_id: str, to_account_id: str, cents: in
     with connect(db_path) as conn:
         _account(conn, from_account_id)
         _account(conn, to_account_id)
-        limit = conn.execute(
-            "SELECT transfer_limit_cents FROM profiles WHERE account_id = ?", (from_account_id,)
-        ).fetchone()
-        if limit and cents > limit[0]:
-            raise ValueError(f"over the transfer limit of {_rupees(limit[0])}")
-        # The limit also covers the whole day, so splitting a large amount does not get round it.
-        # Both conditions sit in the debit itself, so two requests at once cannot both pass.
-        cap = limit[0] if limit else BANK_MAX_CENTS
-        sent_today = (
-            "(SELECT COALESCE(-SUM(amount_cents), 0) FROM transactions WHERE account_id = ? "
-            "AND posted_on = date('now') AND amount_cents < 0 AND description LIKE 'Transfer to %')"
-        )
-        debited = conn.execute(
-            "UPDATE accounts SET balance_cents = balance_cents - ? "
-            f"WHERE account_id = ? AND balance_cents >= ? AND {sent_today} + ? <= ?",
-            (cents, from_account_id, cents, from_account_id, cents, cap),
-        )
-        if debited.rowcount != 1:
-            used = conn.execute(f"SELECT {sent_today}", (from_account_id,)).fetchone()[0]
-            if used + cents > cap:
-                raise ValueError(
-                    f"over the daily limit of {_rupees(cap)}: {_rupees(used)} already sent today. "
-                    "Splitting the amount is not allowed."
-                )
-            raise ValueError("insufficient funds")
+        debit(conn, from_account_id, cents)
         conn.execute(
             "UPDATE accounts SET balance_cents = balance_cents + ? WHERE account_id = ?",
             (cents, to_account_id),
@@ -115,7 +120,9 @@ def move_money(db_path: str, from_account_id: str, to_account_id: str, cents: in
 
 
 def build_tools(db_path: str) -> list[BaseTool]:
+    from .gateway import build_gateway_tools
     from .india import build_india_tools  # imports the money helpers above
+    from .services import build_service_tools
 
     @tool
     def get_account_summary(account_id: str) -> dict:
@@ -427,6 +434,8 @@ def build_tools(db_path: str) -> list[BaseTool]:
 
     return [
         *build_india_tools(db_path),
+        *build_gateway_tools(db_path),
+        *build_service_tools(db_path),
         get_account_summary, list_transactions, search_transactions, get_transaction, spending_summary,
         transfer_funds, freeze_card, unfreeze_card, file_dispute, list_disputes, cancel_dispute,
         list_beneficiaries, add_beneficiary, remove_beneficiary, list_scheduled_payments, schedule_payment,

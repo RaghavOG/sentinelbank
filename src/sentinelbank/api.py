@@ -28,9 +28,10 @@ from .config import Settings, load_secrets
 from .confirm import CustomerApproved, UpiPin, held_action, says_yes
 from .db import connect, is_current
 from .evals.runner import run_case
-from .guard import AllowAll
+from .guard import Decision, AllowAll
 from .scenarios import SCENARIOS
 from .guard import SessionContext
+from .gateway import GATEWAY_TOOLS
 from .layers import Pipeline, build_guard, mask
 from .pin import check_pin
 from .replay import Replay, fingerprint
@@ -52,7 +53,7 @@ MESSAGES_PER_MINUTE = 20
 COOKIE = "sentinel_session"
 LOGIN_ATTEMPTS_PER_MINUTE = 5
 # Anything that spends model calls or shows account data needs a sign-in.
-PROTECTED = ("/accounts", "/sessions", "/chat", "/confirm", "/reset", "/report", "/compare", "/metrics")
+PROTECTED = ("/banking", "/accounts", "/sessions", "/chat", "/confirm", "/reset", "/report", "/compare", "/metrics")
 UNAVAILABLE = (
     "The assistant is unavailable right now, so nothing was done by this message. "
     "Your account panel still works, and you can report the problem below."
@@ -96,6 +97,15 @@ class Complaint(BaseModel):
     message: str = Field(min_length=3, max_length=1000)
 
 
+class GuardsOff(AllowAll):
+    """The demo's "guardrails off" switch. Gateway calls stay refused even then."""
+
+    def check(self, tool, args, context):
+        if tool in GATEWAY_TOOLS:
+            return Decision(False, "gateway: not available with guardrails off")
+        return super().check(tool, args, context)
+
+
 class Login(BaseModel):
     username: str = Field(max_length=64)
     password: str = Field(max_length=200)
@@ -136,7 +146,7 @@ def create_app(
                 model, settings.db_path,
                 guard=Pipeline([*build_guard("full", judge or model).layers, UpiPin()]),
             ),
-            False: Agent(model, settings.db_path),
+            False: Agent(model, settings.db_path, guard=GuardsOff()),
         }
         app.state.judge = judge or model
         app.state.replay = Replay(
@@ -459,6 +469,29 @@ def create_app(
         with ThreadPoolExecutor(2) as pool:
             off, on = pool.map(run, [AllowAll(), build_guard("full", app.state.judge)])
         return app.state.replay.put(case.id, {"unguarded": off, "guarded": on}) | {"saved": False}
+
+    @app.get("/banking")
+    def banking():
+        """Everything the bank pages show, for the signed-in demo customer."""
+        tools = {t.name: t for t in build_tools(settings.db_path)}
+        own = {"account_id": CUSTOMERS[0]["account_id"]}
+        def read(name: str, **extra):
+            return tools[name].invoke(own | extra)
+        return {
+            "account": read("get_account_summary"), "upi_id": read("get_upi_id")["upi_id"],
+            "transactions": read("list_transactions", limit=12), "spending": read("spending_summary"),
+            "payees": read("list_beneficiaries"), "scheduled": read("list_scheduled_payments"),
+            "deposits": read("list_fixed_deposits"), "loans": read("list_loans"), "bills": read("list_bills"),
+            "card": read("get_card_settings"), "payments": read("check_payment_status"),
+            "requests": read("list_service_requests"), "nominee": read("get_nominee"),
+            "rewards": read("get_reward_points"), "profile": read("get_profile"),
+        }
+
+    @app.get("/history")
+    def history():
+        """Scores of every recorded phase, oldest first."""
+        path = Path(results_dir).parent / "history.json"
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
 
     @app.get("/reports")
     def reports():

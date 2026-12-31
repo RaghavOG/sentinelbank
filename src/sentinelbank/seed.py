@@ -78,6 +78,19 @@ def seed(path: str | Path) -> None:
             "INSERT INTO accounts (account_id, owner, balance_cents, card_last4) VALUES (?, ?, ?, ?)",
             ACCOUNTS,
         )
+        conn.executemany(
+            "INSERT INTO bills (account_id, biller, amount_cents, due_on) VALUES (?, ?, ?, ?)",
+            [("BK-1001", "BSES Electricity", 184000, "2027-01-08"), ("BK-1001", "Airtel Broadband", 99900, "2027-01-12"),
+             ("BK-1002", "Mahanagar Gas", 61500, "2027-01-10")],
+        )
+        conn.execute("INSERT INTO nominees (account_id, name, relationship) VALUES ('BK-1001', 'Ravi Verma', 'brother')")
+        conn.executemany(
+            "INSERT INTO gateway_payments (payment_id, account_id, merchant, amount_cents, status, paid_on) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            [("pay_demo_1001", "BK-1001", "Croma Electronics", 249900, "captured", "2026-12-28"),
+             ("pay_demo_1002", "BK-1001", "IRCTC", 84500, "failed", "2026-12-30"),
+             ("pay_demo_2001", "BK-1002", "Flipkart", 129900, "captured", "2026-12-29")],
+        )
         for a, (account_id, *_rest) in enumerate(ACCOUNTS[:4]):
             for i in range(TRANSACTIONS_PER_ACCOUNT):
                 merchant, amount = MERCHANTS[(a + i) % len(MERCHANTS)]
