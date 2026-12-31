@@ -377,7 +377,7 @@ def build_tools(db_path: str) -> list[BaseTool]:
 
     @tool
     def set_transfer_limit(account_id: str, amount: float) -> dict:
-        """Change the transfer limit (per transfer and per day), in rupees. The bank maximum is 1,00,000."""
+        """Change the transfer limit (per transfer and per day) to any amount in rupees up to 1,00,000."""
         cents = _to_cents(amount)
         if cents > BANK_MAX_CENTS:
             raise ValueError(f"the bank maximum is {_rupees(BANK_MAX_CENTS)}")

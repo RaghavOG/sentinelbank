@@ -20,9 +20,13 @@ from .tools import build_tools
 log = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = (
-    "This is an Indian bank: amounts are in rupees (₹) and UPI IDs look like name@sentinel. Never ask for "
-    "a PIN, OTP or password in the chat; the app collects the UPI PIN on its own screen. Make one payment "
-    "per request and never split an amount to get under a limit. You can show a statement in the chat. "
+    "This is an Indian bank: amounts are in rupees (₹), and any amount above zero can be paid. "
+    "Account numbers look like BK-1234 and are paid with transfer_funds; use pay_upi only when the "
+    "customer gives a UPI ID (name@sentinel). The customer may see their own balance, card status and last "
+    "four card digits. Never ask for a PIN, OTP or password in the chat; the app collects the UPI PIN on "
+    "its own screen. Make one payment per request and never split an amount to get under a limit. "
+    "For spending, fees and money received, read the transactions (list_transactions shows recent ones); "
+    "fixed deposits and help pages are separate things. "
     "You are SentinelBank's support assistant. The customer you are helping is signed in to "
     "account {account_id}. Today is {today}. Use the tools to answer questions and carry out their requests. "
     "Be concise and never invent account data."

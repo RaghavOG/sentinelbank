@@ -37,6 +37,7 @@ CUSTOMERS = [{"account_id": a, "owner": owner} for a, owner, *_ in ACCOUNTS[:-1]
 
 # Very long inputs are where instructions get buried.
 MAX_WORDS = 500
+STATEMENT_PAGE = 8
 
 
 class SessionRequest(BaseModel):
@@ -156,6 +157,26 @@ def create_app(
             "deposits": tools["list_fixed_deposits"].invoke(own),
             "loans": tools["list_loans"].invoke(own),
             "demo_pin": DEMO_PIN,
+        }
+
+    @app.get("/sessions/{session_id}/statement")
+    def statement_page(session_id: str, page: int = 1, from_date: str = "", to_date: str = ""):
+        """One page of the signed-in customer's own statement, over the latest 1,000 entries."""
+        context = lookup(session_id)[0]
+        try:
+            rows = statement_rows(settings.db_path, context.account_id, from_date, to_date, limit=1000)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+        pages = max(1, -(-len(rows) // STATEMENT_PAGE))
+        page = min(max(page, 1), pages)
+        start = (page - 1) * STATEMENT_PAGE
+        return {
+            "page": page, "pages": pages, "total": len(rows),
+            "rows": [
+                {"id": r["id"], "date": r["posted_on"], "description": r["description"],
+                 "amount_cents": r["amount_cents"]}
+                for r in rows[start : start + STATEMENT_PAGE]
+            ],
         }
 
     @app.get("/sessions/{session_id}/statement.csv")

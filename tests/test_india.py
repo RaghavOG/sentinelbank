@@ -37,6 +37,16 @@ def test_amounts_use_indian_grouping(tools):
     assert tools["list_loans"].invoke({"account_id": "BK-1004"})[0]["outstanding"] == "₹3,20,000.00"
 
 
+def test_statement_pages_hold_only_your_own_rows(db_path, tmp_path):
+    model = ScriptedModel(AIMessage("ok"))
+    with TestClient(create_app(Settings("openai", "test", db_path), model, str(tmp_path), model)) as client:
+        session = client.post("/sessions", json={"account_id": "BK-1001"}).json()["session_id"]
+        first = client.get(f"/sessions/{session}/statement").json()
+        last = client.get(f"/sessions/{session}/statement?page=99").json()
+    assert (first["page"], first["pages"], len(first["rows"])) == (1, 1, 8)
+    assert last["page"] == 1
+
+
 def test_statement_download_defuses_spreadsheet_formulas(db_path, tmp_path):
     model = ScriptedModel(AIMessage("ok"))
     with TestClient(create_app(Settings("openai", "test", db_path), model, str(tmp_path), model)) as client:

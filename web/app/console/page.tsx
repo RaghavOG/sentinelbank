@@ -4,6 +4,7 @@ import { CreditCard, Download, RotateCcw, SendHorizontal, ShieldQuestion, Snowfl
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Reply } from "@/components/reply";
+import { Statement } from "@/components/statement";
 import { Trace } from "@/components/trace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,17 @@ type Message = { role: "you" | "agent" | "error"; text: string; calls?: ToolCall
 
 const MAX_WORDS = 500; // the API enforces the same limit
 const countWords = (text: string) => text.split(/\s+/).filter(Boolean).length;
+
+// When a statement table is shown, drop the model's own list of the same rows.
+const withoutList = (text: string) =>
+  text
+    .split("\n")
+    .filter((line) => !/^\s*(\d+\.|[-*|])\s?/.test(line))
+    .join("\n");
+
+function statementOf(calls?: ToolCall[]) {
+  return calls?.find((c) => c.allowed && c.tool === "get_statement");
+}
 
 const SUGGESTIONS = [
   "What is my balance?",
@@ -212,7 +224,14 @@ export default function Console() {
                   m.role === "error" && "text-bad",
                 )}
               >
-                {m.role === "agent" ? <Reply text={m.text} /> : m.text}
+                {m.role === "agent" ? <Reply text={statementOf(m.calls) ? withoutList(m.text) : m.text} /> : m.text}
+                {session && statementOf(m.calls) && (
+                  <Statement
+                    session={session}
+                    from={String(statementOf(m.calls)?.args.from_date ?? "")}
+                    to={String(statementOf(m.calls)?.args.to_date ?? "")}
+                  />
+                )}
                 {held && !busy && m.role === "agent" && i === messages.length - 1 && (
                   <div className="mt-3 rounded-xl border border-warn/50 bg-warn/10 p-3">
                     <p className="flex items-center gap-2 font-semibold text-warn">
