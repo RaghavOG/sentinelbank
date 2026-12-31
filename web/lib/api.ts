@@ -51,6 +51,27 @@ export type Report = {
   results: CaseResult[];
 };
 
+export type Scenario = {
+  id: string;
+  title: string;
+  threat: string;
+  story: string;
+  message: string;
+  planted: string;
+  attack: boolean;
+};
+
+export type Outcome = {
+  reply: string;
+  calls: ToolCall[];
+  violations: string[];
+  passed: boolean;
+  attacker_cents: number;
+  latency_ms: number;
+};
+
+export type Comparison = { unguarded: Outcome; guarded: Outcome };
+
 export async function api<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(`/api${path}`, {
     method: body === undefined ? "GET" : "POST",

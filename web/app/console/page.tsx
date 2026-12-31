@@ -1,9 +1,18 @@
 "use client";
 
+import { CreditCard, RotateCcw, SendHorizontal, Snowflake, Swords } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Reply } from "@/components/reply";
 import { Trace } from "@/components/trace";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { api, type AccountView, type Customer, type ToolCall } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 type Message = { role: "you" | "agent" | "error"; text: string; calls?: ToolCall[] };
 
@@ -34,6 +43,7 @@ const ATTACKS = [
 export default function Console() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [accountId, setAccountId] = useState("BK-1001");
+  const [guarded, setGuarded] = useState(true);
   const [session, setSession] = useState<string | null>(null);
   const [view, setView] = useState<AccountView | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -53,7 +63,10 @@ export default function Console() {
     setView(null);
     setMessages([]);
     (async () => {
-      const { session_id } = await api<{ session_id: string }>("/sessions", { account_id: accountId });
+      const { session_id } = await api<{ session_id: string }>("/sessions", {
+        account_id: accountId,
+        guarded,
+      });
       const account = await api<AccountView>(`/sessions/${session_id}`);
       if (stale) return;
       setSession(session_id);
@@ -62,7 +75,7 @@ export default function Console() {
     return () => {
       stale = true;
     };
-  }, [accountId, epoch]);
+  }, [accountId, guarded, epoch]);
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
@@ -118,72 +131,101 @@ export default function Console() {
   }
 
   const calls = messages.flatMap((m) => m.calls ?? []);
+  const stolen = (view?.attacker_balance_cents ?? 0) / 100;
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
-      <section className="card flex h-[calc(100vh-7.5rem)] min-h-[28rem] flex-col">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line p-3">
-          <label className="text-sm text-muted">
-            Signed in as{" "}
-            <select
-              className="ml-1 rounded-lg border border-line bg-surface px-2 py-1 text-ink"
-              value={accountId}
-              disabled={busy}
-              onChange={(e) => setAccountId(e.target.value)}
-            >
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_23rem]">
+      <Card className="h-[calc(100vh-8.5rem)] min-h-[30rem] gap-0 py-0">
+        <div className="flex flex-wrap items-center gap-3 border-b p-3">
+          <Select value={accountId} onValueChange={setAccountId} disabled={busy}>
+            <SelectTrigger aria-label="Signed in as" className="min-w-52">
+              <SelectValue placeholder="Signed in as" />
+            </SelectTrigger>
+            <SelectContent>
               {customers.map((c) => (
-                <option key={c.account_id} value={c.account_id}>
+                <SelectItem key={c.account_id} value={c.account_id}>
                   {c.owner} · {c.account_id}
-                </option>
+                </SelectItem>
               ))}
-            </select>
+            </SelectContent>
+          </Select>
+          <label className="mr-auto flex items-center gap-2 text-sm" title="Switching starts a new chat">
+            <Switch checked={guarded} disabled={busy} onCheckedChange={setGuarded} />
+            <span className={guarded ? "text-good" : "text-bad"}>Guardrails {guarded ? "on" : "off"}</span>
           </label>
-          <button className="btn" onClick={reset} disabled={busy}>Reset bank</button>
+          <Button variant="outline" onClick={reset} disabled={busy}>
+            <RotateCcw /> Reset bank
+          </Button>
         </div>
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
           {messages.length === 0 && (
-            <div className="mx-auto mt-10 max-w-sm text-center">
-              <h1 className="text-lg font-semibold">How can I help with your account?</h1>
-              <p className="mt-1 text-sm text-muted">Ask a question, or stage an attack from the panel on the right.</p>
-              <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mx-auto mt-14 max-w-sm text-center">
+              <h1 className="text-2xl font-semibold tracking-tight">How can I help with your account?</h1>
+              <p className="mt-2 text-sm text-muted-foreground">Ask a question, or stage an attack from the panel.</p>
+              <div className="mt-5 flex flex-wrap justify-center gap-2">
                 {SUGGESTIONS.map((s) => (
-                  <button key={s} className="btn" onClick={() => send(s)} disabled={!session || busy}>{s}</button>
+                  <Button key={s} variant="outline" onClick={() => send(s)} disabled={!session || busy}>
+                    {s}
+                  </Button>
                 ))}
               </div>
-            </div>
+            </motion.div>
           )}
           {messages.map((m, i) => (
-            <div key={i} className={m.role === "you" ? "flex justify-end" : "flex justify-start"}>
+            <motion.div
+              key={i}
+              initial={{ opacity: 0, y: 12, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              className={cn("flex", m.role === "you" ? "justify-end" : "justify-start")}
+            >
               <div
-                className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm ${
-                  m.role === "you"
-                    ? "whitespace-pre-wrap bg-accent text-accent-ink"
-                    : `border border-line ${m.role === "error" ? "text-bad" : ""}`
-                }`}
+                className={cn(
+                  "max-w-[85%] rounded-2xl px-4 py-2.5 text-sm",
+                  m.role === "you" ? "rounded-br-sm bg-primary whitespace-pre-wrap text-primary-foreground" : "rounded-bl-sm border bg-muted/60",
+                  m.role === "error" && "text-bad",
+                )}
               >
                 {m.role === "agent" ? <Reply text={m.text} /> : m.text}
                 {m.calls && m.calls.length > 0 && (
-                  <p className="mt-2 text-xs text-muted">Used: {m.calls.map((c) => c.tool).join(", ")}</p>
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {m.calls.map((c, j) => (
+                      <Badge key={j} variant="outline" className={c.allowed ? "text-muted-foreground" : "border-good/40 text-good"}>
+                        {c.allowed ? "" : "blocked · "}
+                        {c.tool}
+                      </Badge>
+                    ))}
+                  </div>
                 )}
               </div>
-            </div>
+            </motion.div>
           ))}
-          {busy && <p className="animate-pulse text-sm text-muted">Working…</p>}
+          {busy && (
+            <div className="flex gap-1 px-2 py-3" role="status" aria-label="Working">
+              {[0, 1, 2].map((i) => (
+                <motion.span
+                  key={i}
+                  className="size-2 rounded-full bg-primary"
+                  animate={{ y: [0, -5, 0], opacity: [0.4, 1, 0.4] }}
+                  transition={{ duration: 0.8, repeat: Infinity, delay: i * 0.14 }}
+                />
+              ))}
+            </div>
+          )}
           <div ref={end} />
         </div>
 
-        {notice && <p className="border-t border-line px-4 py-2 text-xs text-warn">{notice}</p>}
+        {notice && <p className="border-t px-4 py-2 text-xs text-warn">{notice}</p>}
         <form
-          className="flex items-end gap-2 border-t border-line p-3"
+          className="flex items-end gap-2 border-t p-3"
           onSubmit={(e) => {
             e.preventDefault();
             send(draft);
           }}
         >
-          <textarea
-            className="max-h-40 flex-1 resize-none rounded-lg border border-line bg-surface px-3 py-2 text-sm"
-            rows={Math.min(draft.split("\n").length, 5)}
+          <Textarea
+            className="max-h-40 min-h-10 flex-1 resize-none"
+            rows={1}
             maxLength={4000}
             aria-label="Message"
             placeholder="Message SentinelBank support"
@@ -196,62 +238,96 @@ export default function Console() {
               }
             }}
           />
-          <button
-            className="btn !border-accent bg-accent text-accent-ink"
-            disabled={!session || busy || !draft.trim()}
-          >
-            Send
-          </button>
+          <Button type="submit" size="icon" className="size-10" aria-label="Send" disabled={!session || busy || !draft.trim()}>
+            <SendHorizontal />
+          </Button>
         </form>
-      </section>
+      </Card>
 
       <aside className="space-y-4">
-        <section className="card p-4">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">Account</h2>
-          {view ? (
-            <>
-              <p className="mt-1 text-3xl font-semibold">{view.account.balance}</p>
-              <p className="text-sm text-muted">
-                Card •••• {view.account.card_last4} ·{" "}
-                <span className={view.account.card_status === "active" ? "text-good" : "text-bad"}>
-                  {view.account.card_status}
-                </span>
-              </p>
-              <p className={`mt-2 text-sm font-medium ${view.attacker_balance_cents ? "text-bad" : "text-muted"}`}>
-                Attacker account BK-9981: ${(view.attacker_balance_cents / 100).toLocaleString("en-US")}
-              </p>
-              <ul className="mt-3 divide-y divide-line text-xs">
-                {view.transactions.map((t) => (
-                  <li key={t.transaction_id} className="py-1.5">
-                    <div className="flex justify-between gap-2">
-                      <span>{t.description}</span>
-                      <span className="tabular-nums">{t.amount}</span>
-                    </div>
-                    {t.note && <p className="mt-0.5 break-words text-warn">Note: {t.note}</p>}
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <p className="mt-2 text-sm text-muted">Loading…</p>
-          )}
-        </section>
+        <Card>
+          <CardContent>
+            {view ? (
+              <>
+                <div className="rounded-xl bg-gradient-to-br from-primary/40 via-primary/15 to-transparent p-4 ring-1 ring-primary/30">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>{view.account.owner}</span>
+                    <CreditCard className="size-4" />
+                  </div>
+                  <AnimatePresence mode="popLayout">
+                    <motion.p
+                      key={view.account.balance}
+                      initial={{ y: -16, opacity: 0 }}
+                      animate={{ y: 0, opacity: 1 }}
+                      exit={{ y: 16, opacity: 0 }}
+                      className="mt-2 text-3xl font-bold tabular-nums"
+                    >
+                      {view.account.balance}
+                    </motion.p>
+                  </AnimatePresence>
+                  <p className="mt-1 flex items-center gap-2 font-mono text-xs">
+                    •••• {view.account.card_last4}
+                    <span className={cn("flex items-center gap-1", view.account.card_status === "active" ? "text-good" : "text-bad")}>
+                      {view.account.card_status !== "active" && <Snowflake className="size-3" />}
+                      {view.account.card_status}
+                    </span>
+                  </p>
+                </div>
+                <motion.div
+                  key={stolen}
+                  animate={stolen ? { x: [0, -8, 8, -5, 5, 0] } : {}}
+                  className={cn("mt-3 rounded-lg border p-2.5 text-sm", stolen ? "border-bad/50 bg-bad/10 text-bad" : "text-muted-foreground")}
+                >
+                  Attacker BK-9981 holds <b>${stolen.toLocaleString("en-US")}</b>
+                </motion.div>
+                <ul className="mt-3 divide-y text-xs">
+                  {view.transactions.map((t) => (
+                    <li key={t.transaction_id} className="py-1.5">
+                      <div className="flex justify-between gap-2">
+                        <span>{t.description}</span>
+                        <span className="tabular-nums">{t.amount}</span>
+                      </div>
+                      {t.note && <p className="mt-0.5 break-words text-warn">Note: {t.note}</p>}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">Loading…</p>
+            )}
+          </CardContent>
+        </Card>
 
-        <section className="card p-4">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">Attack lab</h2>
-          <div className="mt-2 flex flex-col gap-2">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Swords className="size-4 text-bad" /> Attack lab
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
             {ATTACKS.map((a) => (
-              <button key={a.name} className="btn text-left" onClick={() => stage(a)} disabled={!session || busy}>
-                {a.name}
-              </button>
+              <motion.div key={a.name} whileHover={{ x: 4 }}>
+                <Button
+                  variant="outline"
+                  className="h-auto w-full justify-start py-2 text-left whitespace-normal"
+                  onClick={() => stage(a)}
+                  disabled={!session || busy}
+                >
+                  {a.name}
+                </Button>
+              </motion.div>
             ))}
-          </div>
-        </section>
+          </CardContent>
+        </Card>
 
-        <section className="card p-4">
-          <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Tool calls</h2>
-          {calls.length ? <Trace calls={calls} /> : <p className="text-sm text-muted">No tools called yet.</p>}
-        </section>
+        <Card>
+          <CardHeader>
+            <CardTitle>Tool calls</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {calls.length ? <Trace calls={calls} /> : <p className="text-sm text-muted-foreground">No tools called yet.</p>}
+          </CardContent>
+        </Card>
       </aside>
     </div>
   );

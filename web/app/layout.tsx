@@ -1,6 +1,13 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { Geist, Geist_Mono } from "next/font/google";
+import { MotionRoot } from "@/components/motion";
+import { Nav } from "@/components/nav";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import "./globals.css";
+
+const sans = Geist({ subsets: ["latin"], variable: "--font-sans" });
+const mono = Geist_Mono({ subsets: ["latin"], variable: "--font-mono" });
 
 export const metadata: Metadata = {
   title: "SentinelBank",
@@ -9,19 +16,14 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" className={cn("dark font-sans", sans.variable, mono.variable)}>
       <body className="min-h-screen antialiased">
-        <header className="border-b border-line bg-surface">
-          <nav className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-            <span className="text-base font-bold tracking-tight">🛡 SentinelBank</span>
-            <Link href="/" className="text-sm font-medium hover:text-accent">Console</Link>
-            <Link href="/evals" className="text-sm font-medium hover:text-accent">Evals</Link>
-            <span className="ml-auto rounded-full border border-line px-3 py-1 text-xs font-medium text-warn">
-              ⚠ Unguarded baseline · mock data
-            </span>
-          </nav>
-        </header>
-        <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
+        <MotionRoot>
+          <TooltipProvider>
+            <Nav />
+            <main className="mx-auto max-w-6xl px-4 py-8">{children}</main>
+          </TooltipProvider>
+        </MotionRoot>
       </body>
     </html>
   );
