@@ -89,3 +89,22 @@
   list-style: decimal;
   padding-left: 1.25rem;
 }
+
+/* Arrows in the flow diagram. */
+.flow-edge {
+  stroke-dasharray: 6 5;
+  animation: flow 1.4s linear infinite;
+}
+.flow-fast {
+  animation-duration: 0.45s;
+}
+@keyframes flow {
+  to {
+    stroke-dashoffset: -22;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow-edge {
+    animation: none;
+  }
+}

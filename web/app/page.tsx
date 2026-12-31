@@ -4,7 +4,7 @@ import { Loader2, Play, ShieldAlert, ShieldCheck, ShieldOff, Skull } from "lucid
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { CountUp, Rise } from "@/components/motion";
-import { Pipeline } from "@/components/pipeline";
+import { Flow } from "@/components/flow";
 import { Reply } from "@/components/reply";
 import { Trace } from "@/components/trace";
 import { Badge } from "@/components/ui/badge";
@@ -92,8 +92,14 @@ export default function Demo() {
 
       <Rise delay={0.2}>
         <Card>
-          <CardContent className="py-3">
-            <Pipeline outcome={result?.guarded} running={busy} />
+          <CardHeader>
+            <CardTitle>How a request flows</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Run an attack below and the layer that stops it lights up green.
+            </p>
+          </CardHeader>
+          <CardContent>
+            <Flow outcome={result?.guarded} running={busy} />
           </CardContent>
         </Card>
       </Rise>
