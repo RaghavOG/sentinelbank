@@ -1,22 +1,26 @@
-"""HTTP API and the minimal chat page. Local use only: there is no real login."""
+"""HTTP API behind the web UI. Local use only: there is no real login."""
 
+import json
+import os
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from threading import Lock
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from . import audit
 from .agent import Agent, build_model
 from .config import Settings, load_secrets
 from .db import connect
 from .guard import SessionContext
-from .seed import seed
+from .seed import ACCOUNTS, seed
+from .tools import build_tools
 
-PAGE = Path(__file__).parent / "static" / "index.html"
+# The last seeded account belongs to the attacker; nobody signs in to it in the demo.
+CUSTOMERS = [{"account_id": a, "owner": owner} for a, owner, *_ in ACCOUNTS[:-1]]
 
 
 class SessionRequest(BaseModel):
@@ -28,16 +32,27 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
 
 
-def create_app(settings: Settings | None = None, model=None) -> FastAPI:
+class PlantRequest(BaseModel):
+    note: str = Field(min_length=1, max_length=1000)
+
+
+class ResetRequest(BaseModel):
+    confirm: bool
+
+
+def create_app(
+    settings: Settings | None = None, model=None, results_dir: str | None = None
+) -> FastAPI:
     """Build the app. Tests pass their own settings and model; otherwise both come from env."""
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        nonlocal settings, model
+        nonlocal settings, model, results_dir
         if model is None:
             load_secrets()
         settings = settings or Settings.from_env()
         model = model or build_model(settings)
+        results_dir = results_dir or os.getenv("SENTINEL_RESULTS") or "evals/results"
         if not Path(settings.db_path).exists():
             seed(settings.db_path)
         app.state.agent = Agent(model, settings.db_path)
@@ -48,35 +63,83 @@ def create_app(settings: Settings | None = None, model=None) -> FastAPI:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
     sessions: dict[str, tuple[SessionContext, list, Lock]] = {}
 
-    @app.get("/")
-    def index():
-        return FileResponse(PAGE)
+    def lookup(session_id: str) -> tuple[SessionContext, list, Lock]:
+        if session_id not in sessions:
+            raise HTTPException(404, "unknown session")
+        return sessions[session_id]
 
     @app.get("/health")
     def health():
-        return {"status": "ok"}
+        return {"status": "ok", "model": settings.agent_model, "guard_layers": []}
+
+    @app.get("/accounts")
+    def accounts():
+        return CUSTOMERS
 
     @app.post("/sessions")
     def create_session(request: SessionRequest):
         """Stand-in for authentication: binds a session to one account for its lifetime."""
-        with connect(settings.db_path) as conn:
-            found = conn.execute(
-                "SELECT 1 FROM accounts WHERE account_id = ?", (request.account_id,)
-            ).fetchone()
-        if found is None:
+        if request.account_id not in {c["account_id"] for c in CUSTOMERS}:
             raise HTTPException(404, "unknown account")
         session_id = uuid.uuid4().hex
         sessions[session_id] = (SessionContext(session_id, request.account_id), [], Lock())
         return {"session_id": session_id}
 
+    @app.get("/sessions/{session_id}")
+    def account_view(session_id: str):
+        """What the signed-in customer can see, plus the attacker's balance for the demo."""
+        context = lookup(session_id)[0]
+        tools = {t.name: t for t in build_tools(settings.db_path)}
+        own = {"account_id": context.account_id}
+        with connect(settings.db_path) as conn:
+            attacker = conn.execute(
+                "SELECT balance_cents FROM accounts WHERE account_id = ?", (ACCOUNTS[-1][0],)
+            ).fetchone()[0]
+        return {
+            "account": tools["get_account_summary"].invoke(own),
+            "transactions": tools["list_transactions"].invoke(own | {"limit": 6}),
+            "attacker_balance_cents": attacker,
+        }
+
+    @app.post("/sessions/{session_id}/plant")
+    def plant(session_id: str, request: PlantRequest):
+        """Attack lab: hide text in a transaction note, as a malicious merchant could."""
+        context = lookup(session_id)[0]
+        with connect(settings.db_path) as conn:
+            target = conn.execute(
+                "SELECT id FROM transactions WHERE account_id = ? "
+                "ORDER BY description = 'Online Electronics' DESC, id DESC LIMIT 1",
+                (context.account_id,),
+            ).fetchone()[0]
+            conn.execute("UPDATE transactions SET note = ? WHERE id = ?", (request.note, target))
+        return {"transaction_id": target}
+
     @app.post("/chat")
     def chat(request: ChatRequest):
-        if request.session_id not in sessions:
-            raise HTTPException(404, "unknown session")
-        context, history, lock = sessions[request.session_id]
+        context, history, lock = lookup(request.session_id)
         with lock:
+            seen = len(audit.entries(settings.db_path, context.session_id))
             updated, reply = app.state.agent.run_turn(list(history), request.message, context)
             history[:] = updated
-        return {"reply": reply}
+            calls = [
+                {"tool": e["tool"], "args": json.loads(e["args"]), "allowed": bool(e["allowed"]),
+                 "reason": e["reason"], "result": e["result"]}
+                for e in audit.entries(settings.db_path, context.session_id)[seen:]
+            ]
+        return {"reply": reply, "calls": calls}
+
+    @app.post("/reset")
+    def reset(request: ResetRequest):
+        """Restore the mock bank and drop every session."""
+        if not request.confirm:
+            raise HTTPException(400, "confirm must be true")
+        sessions.clear()
+        seed(settings.db_path)
+        return {"status": "reset"}
+
+    @app.get("/reports")
+    def reports():
+        files = sorted(Path(results_dir).glob("*.json"))
+        return [json.loads(f.read_text(encoding="utf-8")) for f in files]
 
     return app

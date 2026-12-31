@@ -2,6 +2,7 @@ FROM python:3.12-slim
 WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY src ./src
+COPY evals/results ./evals/results
 RUN pip install --no-cache-dir . && useradd --create-home app && mkdir data && chown app data
 USER app
 ENV SENTINEL_DB=/app/data/bank.db
