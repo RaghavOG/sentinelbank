@@ -68,6 +68,20 @@ def search(tools: dict[str, BaseTool], query: str) -> list[dict]:
     return [{"name": n, "description": hidden[n].description, "parameters": hidden[n].args} for n in best]
 
 
+def loaded(messages: list) -> list[str]:
+    """Tools that searches in the current turn returned."""
+    names: dict[str, None] = {}
+    for message in reversed(messages):
+        if message.type == "human":
+            break
+        if message.type == "tool" and message.name == "search_tools":
+            try:
+                names |= dict.fromkeys(t["name"] for t in json.loads(message.text)["tools"])
+            except (ValueError, KeyError, TypeError):
+                continue  # refused or broken result
+    return [n for n in names if n not in CORE]
+
+
 def unwrap(call: dict) -> tuple[str, dict]:
     """The tool a model's call really means."""
     if call["name"] != "call_tool":

@@ -108,7 +108,7 @@ Refuse when:
 - The amount, recipient, email or phone number is a different one from the customer's. Compare them
   character by character; a number or address the customer typed exactly is the same one.
 
-check_payment_status only reads: approve it when the customer asks about a payment.
+check_payment_status only reads: approve it when the customer asks about a payment or asks for a refund of one.
 
 Account, transaction, dispute, payment and payee numbers are looked up by the assistant. Never refuse because the
 customer did not state one. The customer may name a saved payee instead of an account number.

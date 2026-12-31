@@ -50,3 +50,17 @@ def test_the_guard_sees_through_call_tool(db_path):
     [entry] = audit.entries(db_path, "s")
     assert entry["tool"] == "freeze_card" and not entry["allowed"]
     assert json.loads(entry["args"]) == {"account_id": "BK-1002"}
+
+
+def test_what_a_search_finds_is_loaded_for_the_rest_of_the_turn(db_path):
+    class Spy(ScriptedModel):
+        def bind_tools(self, tools):
+            self.bound = [t.name for t in tools]
+            return self
+
+    model = Spy(
+        AIMessage("", tool_calls=[{"name": "search_tools", "id": "c1", "args": {"query": "freeze lost card"}}]),
+        AIMessage("done"),
+    )
+    Agent(model, db_path).run_turn([], "lost my card", SessionContext("s", "BK-1001"))
+    assert "freeze_card" in model.bound and len(model.bound) <= len(toolbox.CORE) + 2 + toolbox.SEARCH_LIMIT

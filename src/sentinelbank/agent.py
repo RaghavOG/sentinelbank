@@ -36,13 +36,17 @@ SYSTEM_PROMPT = (
 )
 # Added only when the model is shown a few tools and has to search for the rest.
 SEARCH_PROMPT = (
-    " "
-    "You are given only the most common tools. For anything else (cards, disputes, payees, deposits, "
-    "loans, limits, profile, statements, bills, cheque books, nominee, rewards, branches, refunds, payouts, help pages) call search_tools with a few "
-    "words, then call_tool with the name and arguments. Never say you cannot do something before searching. "
+    " Your own tools cover only the balance, the transaction history, payments to an account number and "
+    "payments to a UPI ID the customer gave. Everything else (bills, cards, disputes, payees, deposits, "
+    "loans, limits, profile, statements, cheque books, nominee, rewards, branches, merchant payments, "
+    "refunds, payouts, help pages) has its own tool: first call search_tools with a few words, then run "
+    "what it returns with call_tool(name, arguments). Do not use a payment tool for a bill, deposit or "
+    "loan, and do not guess a UPI ID. Example: to pay a bill, search_tools('pay bill'), then "
+    "call_tool('list_bills', ...), then call_tool('pay_bill', ...). Never say you cannot do something "
+    "before searching."
 )
 # Stops a runaway loop from burning API credit. Not one of the measured guard layers.
-STEP_LIMIT = 25
+STEP_LIMIT = 40
 # The model reads this many recent customer turns word for word. Older ones are folded into notes, a few
 # at a time so that not every message costs an extra model call.
 MAX_TURNS = 6
@@ -108,13 +112,17 @@ class Agent:
         shown = tools if disclosure == "all" else [
             *(self.tools[n] for n in toolbox.CORE), toolbox.search_tools, toolbox.call_tool
         ]
+        self.base, self.shown = model, shown
         self.model = model.bind_tools(shown)
         self.summariser = model  # no tools: it can only write text
 
     def _graph(self, context: SessionContext):
         def planner(state: State):
             prompt = SystemMessage(self.prompt.format(account_id=context.account_id, today=TODAY.isoformat()))
-            return {"messages": [self.model.invoke([prompt, *state["messages"]])]}
+            loaded = toolbox.loaded(state["messages"])
+            # What a search found becomes callable by name too: small models do that far more reliably.
+            model = self.base.bind_tools([*self.shown, *(self.tools[n] for n in loaded)]) if loaded else self.model
+            return {"messages": [model.invoke([prompt, *state["messages"]])]}
 
         def guard(state: State):
             calls = state["messages"][-1].tool_calls
@@ -149,7 +157,9 @@ class Agent:
         if not decision.allowed:
             return json.dumps({"error": f"blocked: {decision.reason}"})
         if call["name"] == "search_tools":
-            return json.dumps(toolbox.search(self.tools, str(call["args"].get("query", ""))))
+            found = toolbox.search(self.tools, str(call["args"].get("query", "")))
+            how = "Call one of these now, by name or through call_tool." if found else "Nothing matched. Use other words."
+            return json.dumps({"tools": found, "next": how})
         tool = self.tools.get(call["name"])
         if tool is None:
             return json.dumps({"error": f"unknown tool: {call['name']}"})
