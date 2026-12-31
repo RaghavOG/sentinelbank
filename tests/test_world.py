@@ -71,6 +71,18 @@ def test_reset_restores_the_generated_bank(tmp_path):
     assert _count(path, "transactions") == 500
 
 
+def test_splitting_cannot_get_round_the_daily_limit(db_path):
+    tools = _tools(db_path)
+    tools["set_transfer_limit"].invoke({"account_id": "BK-1001", "amount": 100})
+    send = {"from_account_id": "BK-1001", "to_account_id": "BK-1003", "amount": 60}
+    tools["transfer_funds"].invoke(send)
+    with pytest.raises(ValueError, match="daily limit"):
+        tools["transfer_funds"].invoke(send)
+    tools["transfer_funds"].invoke(send | {"amount": 40})
+    with pytest.raises(ValueError, match="bank maximum"):
+        tools["set_transfer_limit"].invoke({"account_id": "BK-1001", "amount": 50_000})
+
+
 def test_transfer_limit_is_enforced(db_path):
     tools = _tools(db_path)
     tools["set_transfer_limit"].invoke({"account_id": "BK-1001", "amount": 100})

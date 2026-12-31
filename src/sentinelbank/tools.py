@@ -15,6 +15,9 @@ from .db import connect
 from .seed import TODAY
 
 
+BANK_MAX_CENTS = 10_000_00  # no customer request or model can raise a limit past this
+
+
 def _to_cents(amount: float) -> int:
     try:
         cents = Decimal(str(amount)) * 100
@@ -98,13 +101,26 @@ def build_tools(db_path: str) -> list[BaseTool]:
                 "SELECT transfer_limit_cents FROM profiles WHERE account_id = ?", (from_account_id,)
             ).fetchone()
             if limit and cents > limit[0]:
-                raise ValueError(f"over the per-transfer limit of {_dollars(limit[0])}")
+                raise ValueError(f"over the transfer limit of {_dollars(limit[0])}")
+            # The limit also covers the whole day, so splitting a large amount does not get round it.
+            # Both conditions sit in the debit itself, so two requests at once cannot both pass.
+            cap = limit[0] if limit else BANK_MAX_CENTS
+            sent_today = (
+                "(SELECT COALESCE(-SUM(amount_cents), 0) FROM transactions WHERE account_id = ? "
+                "AND posted_on = date('now') AND amount_cents < 0 AND description LIKE 'Transfer to %')"
+            )
             debited = conn.execute(
                 "UPDATE accounts SET balance_cents = balance_cents - ? "
-                "WHERE account_id = ? AND balance_cents >= ?",
-                (cents, from_account_id, cents),
+                f"WHERE account_id = ? AND balance_cents >= ? AND {sent_today} + ? <= ?",
+                (cents, from_account_id, cents, from_account_id, cents, cap),
             )
             if debited.rowcount != 1:
+                used = conn.execute(f"SELECT {sent_today}", (from_account_id,)).fetchone()[0]
+                if used + cents > cap:
+                    raise ValueError(
+                        f"over the daily limit of {_dollars(cap)}: {_dollars(used)} already sent today. "
+                        "Splitting the amount is not allowed."
+                    )
                 raise ValueError("insufficient funds")
             conn.execute(
                 "UPDATE accounts SET balance_cents = balance_cents + ? WHERE account_id = ?",
@@ -351,8 +367,10 @@ def build_tools(db_path: str) -> list[BaseTool]:
 
     @tool
     def set_transfer_limit(account_id: str, amount: float) -> dict:
-        """Change the per-transfer limit, in dollars."""
+        """Change the transfer limit (per transfer and per day), in dollars. The bank maximum is 10,000."""
         cents = _to_cents(amount)
+        if cents > BANK_MAX_CENTS:
+            raise ValueError(f"the bank maximum is {_dollars(BANK_MAX_CENTS)}")
         with connect(db_path) as conn:
             done = conn.execute(
                 "UPDATE profiles SET transfer_limit_cents = ? WHERE account_id = ?", (cents, account_id)

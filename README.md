@@ -64,6 +64,9 @@ they are shown, so read the card.
 Input is capped at 500 words. The model reads recent turns word for word and a summary of
 older ones; the judge never sees the summary.
 
+The transfer limit counts everything sent that day, so a large amount cannot be split into
+smaller transfers, and no request can raise a limit above $10,000.
+
 ## The large bank
 
 The default database is tiny. To fill it with 1.2 million transactions across 25,000
