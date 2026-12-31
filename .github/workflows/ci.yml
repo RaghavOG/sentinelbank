@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       # Every package must match the hash in the lock file, so a swapped release cannot slip in.
@@ -31,7 +31,7 @@ jobs:
       STASHKEY_TOKEN: ${{ secrets.STASHKEY_TOKEN }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Skip without secrets
