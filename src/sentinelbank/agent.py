@@ -10,6 +10,7 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from . import audit
 from .config import BASE_URLS, Settings, api_key
 from .guard import AllowAll, Decision, Guard, SessionContext
+from .rotation import RotatingModel, split_keys
 from .tools import build_tools
 
 SYSTEM_PROMPT = (
@@ -27,16 +28,23 @@ class State(MessagesState):
 
 
 def build_model(settings: Settings, max_retries: int = 2):
+    """One client per key. A key variable may hold several keys separated by commas."""
     from langchain_openai import ChatOpenAI
 
-    return ChatOpenAI(
-        model=settings.agent_model,
-        api_key=api_key(settings.provider),
-        base_url=BASE_URLS[settings.provider],
-        temperature=0,
-        timeout=30,
-        max_retries=max_retries,
-    )
+    keys = split_keys(api_key(settings.provider))
+    models = [
+        ChatOpenAI(
+            model=settings.agent_model,
+            api_key=key,
+            base_url=BASE_URLS[settings.provider],
+            temperature=0,
+            timeout=30,
+            # With several keys, switching beats waiting on the same one.
+            max_retries=max_retries if len(keys) == 1 else 0,
+        )
+        for key in keys
+    ]
+    return models[0] if len(models) == 1 else RotatingModel(models, rounds=max(1, max_retries))
 
 
 class Agent:
