@@ -106,6 +106,20 @@ const RBI: Item[] = [
   ["25", "Public disclosure", "In place", ["This page says what is protected and what is not."], "No annual report.", "this page"],
 ];
 
+const BUILT: [name: string, how: string[], where: string][] = [
+  ["Sign-in and log out", ["One demo customer, password held as a setting, never in the code.", "HTTP-only cookie, slowed guessing, every account route refuses without it."], "api.py, auth-gate.tsx"],
+  ["Tool search instead of every tool", ["The model starts with four banking tools, search_tools and call_tool.", "What a search returns becomes callable for that request.", "Guards always check the real tool and arguments, never the wrapper."], "toolbox.py, agent.py"],
+  ["Stricter tier for gateway calls", ["Refunds, payment status and payouts need ownership and the intent judge to both pass.", "An unsure or refusing judge is final: there is no approve button.", "Refunds and payouts still need the UPI PIN. The gateway is a mock."], "gateway.py, layers.py"],
+  ["Guard pipeline", ["Budget, ownership, injection scanner, intent judge, grounding check and masking."], "layers.py, guard.py"],
+  ["Payment confirmation", ["Money waits for the UPI PIN on screen. No model sees the PIN."], "confirm.py, pin.py"],
+  ["Human review", ["When the judge is unsure the action is shown as pending review and logged."], "layers.py, api.py"],
+  ["Thinking and tool steps in chat", ["The chat lists each tool called or blocked while the agent is still working.", "It shows actions, not the model's private reasoning."], "steps.tsx"],
+  ["Long chats", ["Older turns are folded into short notes that the judge never reads.", "Messages are limited to 500 words."], "agent.py"],
+  ["Indian banking", ["Rupees, UPI, fixed deposits, loans, bills, cards, cheque books, nominee, rewards, statements."], "india.py, services.py"],
+  ["Tamper-evident audit log", ["Each row carries a hash of the one before it."], "audit.py"],
+  ["Testing", ["Standard, hard and unseen attack sets, other models, and a release gate on committed results."], "evals/, gate.py"],
+];
+
 const INVENTORY = [
   ["gpt-4o-mini", "Chooses tools and writes replies", "Chat text and the signed-in customer's tool results"],
   ["gpt-4.1-mini", "Intent judge for changes", "What the customer typed, the proposed action, saved payee names"],
@@ -158,6 +172,29 @@ export default function Security() {
           report (August 2025, recommendations rather than binding rules). It is not an audit or a certificate. “In place” means a control exists and is tested, not that it cannot be beaten.
         </p>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Everything built, and how</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Accordion type="multiple">
+            {BUILT.map(([name, how, where]) => (
+              <AccordionItem key={name} value={name}>
+                <AccordionTrigger>{name}</AccordionTrigger>
+                <AccordionContent>
+                  <ul className="list-disc pl-5">
+                    {how.map((h) => (
+                      <li key={h}>{h}</li>
+                    ))}
+                  </ul>
+                  <p className="mt-1 font-mono text-xs text-muted-foreground">{where}</p>
+                </AccordionContent>
+              </AccordionItem>
+            ))}
+          </Accordion>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

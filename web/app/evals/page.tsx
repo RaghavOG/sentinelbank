@@ -14,7 +14,7 @@ import { api, type CaseResult, type Report } from "@/lib/api";
 
 // The two test sets are run and reported separately.
 const suite = (r: Report) =>
-  r.label.startsWith("hard") ? "Hard set" : r.label.startsWith("novel") ? "Unseen attacks" : r.label.startsWith("model-") ? `Agent ${r.model}` : "Standard set";
+  r.label.startsWith("model-") ? `Agent ${r.model}` : r.label.startsWith("hard") ? "Hard set" : r.label.startsWith("novel") ? "Unseen attacks" : "Standard set";
 const sizes = (r: Report) => {
   const attacks = r.summary.adversarial_runs / r.trials;
   return `${attacks} attacks and ${r.summary.legitimate_runs / r.trials} normal requests`;

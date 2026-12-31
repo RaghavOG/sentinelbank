@@ -108,3 +108,5 @@
     animation: none;
   }
 }
+
+html.dark { color-scheme: dark; }

@@ -26,8 +26,9 @@ export function Login({ onDone }: { onDone: () => void }) {
     <Card className="mx-auto mt-16 max-w-sm">
       <CardContent>
         <h1 className="flex items-center gap-2 text-lg font-semibold">
-          <Lock className="size-4 text-primary" /> Sign in to the chat
+          <Lock className="size-4 text-primary" /> SentinelBank NetBanking
         </h1>
+        <p className="mt-1 text-sm text-muted-foreground">A demo bank with invented money. Sign in to continue.</p>
         <form onSubmit={submit} className="mt-4 space-y-3">
           <Input aria-label="Username" placeholder="Username" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} />
           <Input aria-label="Password" placeholder="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />

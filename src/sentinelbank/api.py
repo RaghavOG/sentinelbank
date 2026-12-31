@@ -35,7 +35,7 @@ from .gateway import GATEWAY_TOOLS
 from .layers import Pipeline, build_guard, mask
 from .pin import check_pin
 from .replay import Replay, fingerprint
-from .seed import ACCOUNTS, DEMO_PIN, reset, seed
+from .seed import TODAY, ACCOUNTS, DEMO_PIN, reset, seed
 from .india import statement_rows, upi_owner
 from .tools import build_tools
 
@@ -137,10 +137,12 @@ def create_app(
             app.state.username = os.getenv("SENTINEL_USER") or "demo"
             app.state.password = os.getenv("SENTINEL_PASSWORD")
             if not app.state.password:  # never fall back to a guessable one
-                app.state.password = secrets.token_urlsafe(9)
                 note = Path(settings.db_path).parent / "login.txt"
+                saved = dict(line.split(": ", 1) for line in note.read_text(encoding="utf-8").splitlines()
+                             if ": " in line) if note.is_file() else {}
+                app.state.password = saved.get("password") or secrets.token_urlsafe(9)
                 note.write_text(f"username: {app.state.username}\npassword: {app.state.password}\n", encoding="utf-8")
-                log.warning("SENTINEL_PASSWORD is not set; a one-off login is in %s", note)
+                log.warning("SENTINEL_PASSWORD is not set; the local login is in %s", note)
         app.state.agents = {
             True: Agent(
                 model, settings.db_path,
@@ -201,6 +203,15 @@ def create_app(
                  "session_id": context.session_id, "action": action["summary"], "status": status}
         with rate_lock, open(Path(settings.db_path).parent / "reviews.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(entry) + "\n")
+
+    def bill_summary(account_id: str, args: dict) -> str:
+        """Name the biller and amount from the bank's own record, so nobody approves a bare number."""
+        with connect(settings.db_path) as conn:
+            row = conn.execute("SELECT biller, amount_cents FROM bills WHERE id = ? AND account_id = ?",
+                               (args.get("bill_id"), account_id)).fetchone()
+        if row is None:
+            return f"Pay bill number {args.get('bill_id')}"
+        return f"Pay ₹{row['amount_cents'] / 100:,.2f} to {row['biller']}"
 
     sessions: dict[str, tuple[SessionContext, list, Lock]] = {}
     unguarded: set[str] = set()
@@ -361,6 +372,8 @@ def create_app(
                 reply = UNAVAILABLE
             calls = calls_since(context, seen)
             held = held_action(calls, payee_name) if guarded else None
+            if held and held["tool"] == "pay_bill":
+                held["summary"] = bill_summary(context.account_id, held["args"])
             if held:
                 pending[context.session_id] = held
                 if held["review"]:
@@ -479,7 +492,7 @@ def create_app(
             return tools[name].invoke(own | extra)
         return {
             "account": read("get_account_summary"), "upi_id": read("get_upi_id")["upi_id"],
-            "transactions": read("list_transactions", limit=12), "spending": read("spending_summary"),
+            "transactions": read("list_transactions", limit=12), "spending": read("spending_summary", date_from="2026-12-01", date_to=TODAY.isoformat()),
             "payees": read("list_beneficiaries"), "scheduled": read("list_scheduled_payments"),
             "deposits": read("list_fixed_deposits"), "loans": read("list_loans"), "bills": read("list_bills"),
             "card": read("get_card_settings"), "payments": read("check_payment_status"),

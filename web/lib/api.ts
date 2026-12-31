@@ -90,7 +90,7 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   if (!response.ok) {
     throw new Error(
       response.status === 401
-        ? "Please sign in on the Chat page first."
+        ? "Your session ended. Reload the page to sign in."
         : response.status === 429
         ? "Too many messages. Wait a minute and try again."
         : response.status >= 500

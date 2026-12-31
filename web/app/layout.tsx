@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { MotionRoot } from "@/components/motion";
-import { Nav } from "@/components/nav";
+import { AuthGate } from "@/components/auth-gate";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import "./globals.css";
@@ -20,8 +20,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-screen antialiased">
         <MotionRoot>
           <TooltipProvider>
-            <Nav />
-            <main className="mx-auto max-w-6xl px-4 py-8">{children}</main>
+            <AuthGate>{children}</AuthGate>
           </TooltipProvider>
         </MotionRoot>
       </body>

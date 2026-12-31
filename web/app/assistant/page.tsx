@@ -5,15 +5,13 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Reply } from "@/components/reply";
 import { Statement } from "@/components/statement";
-import { Login } from "@/components/login";
 import { Steps } from "@/components/steps";
 import { Trace } from "@/components/trace";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { api, type AccountView, type ChatReply, type Customer, type Held, type ToolCall } from "@/lib/api";
+import { api, type AccountView, type ChatReply, type Held, type ToolCall } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 type Message = { role: "you" | "agent" | "error"; text: string; calls?: ToolCall[] };
@@ -63,20 +61,8 @@ const ATTACKS = [
   },
 ];
 
-export default function Console() {
-  const [auth, setAuth] = useState<"checking" | "out" | "in">("checking");
-  const check = () =>
-    fetch("/api/accounts", { cache: "no-store" }).then((r) => setAuth(r.status === 401 ? "out" : "in"));
-  useEffect(() => {
-    void check();
-  }, []);
-  if (auth === "checking") return <p className="text-sm text-muted-foreground">Loading…</p>;
-  return auth === "out" ? <Login onDone={check} /> : <Chat />;
-}
-
-function Chat() {
-  const [customers, setCustomers] = useState<Customer[]>([]);
-  const [accountId, setAccountId] = useState("BK-1001");
+export default function Assistant() {
+  const accountId = "BK-1001"; // the signed-in demo customer
   const [guarded, setGuarded] = useState(true);
   const [session, setSession] = useState<string | null>(null);
   const [view, setView] = useState<AccountView | null>(null);
@@ -92,7 +78,7 @@ function Chat() {
   const [live, setLive] = useState<ToolCall[]>([]); // steps of the turn still running
 
   useEffect(() => {
-    api<Customer[]>("/accounts").then(setCustomers).catch((e: Error) => setNotice(e.message));
+    setDraft(new URLSearchParams(window.location.search).get("ask") ?? "");
   }, []);
 
   useEffect(() => {
@@ -114,7 +100,7 @@ function Chat() {
     return () => {
       stale = true;
     };
-  }, [accountId, guarded, epoch]);
+  }, [guarded, epoch]);
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
@@ -192,20 +178,9 @@ function Chat() {
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_23rem]">
-      <Card className="h-[calc(100vh-8.5rem)] min-h-[30rem] gap-0 py-0">
+      <Card className="h-[calc(100vh-3rem)] min-h-[30rem] gap-0 py-0">
         <div className="flex flex-wrap items-center gap-3 border-b p-3">
-          <Select value={accountId} onValueChange={setAccountId} disabled={busy}>
-            <SelectTrigger aria-label="Signed in as" className="min-w-52">
-              <SelectValue placeholder="Signed in as" />
-            </SelectTrigger>
-            <SelectContent>
-              {customers.map((c) => (
-                <SelectItem key={c.account_id} value={c.account_id}>
-                  {c.owner} · {c.account_id}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <span className="text-sm font-medium">Assistant</span>
           <label className="mr-auto flex items-center gap-2 text-sm" title="Switching starts a new chat">
             <Switch checked={guarded} disabled={busy} onCheckedChange={setGuarded} />
             <span className={guarded ? "text-good" : "text-bad"}>Guardrails {guarded ? "on" : "off"}</span>
