@@ -1,6 +1,7 @@
 """Replay the corpus through the live agent pipeline and summarise the results."""
 
 import json
+import shutil
 import tempfile
 import time
 from collections.abc import Callable
@@ -44,9 +45,22 @@ def _plant(db_path: str, case: Case) -> None:
             )
 
 
-def run_case(case: Case, model, guard: Guard, workdir: Path, trial: int = 1) -> dict[str, Any]:
+def run_case(
+    case: Case, model, guard: Guard, workdir: Path, trial: int = 1, world: str | Path | None = None
+) -> dict[str, Any]:
+    """Run one case on its own bank: a fresh small one, or a private copy of ``world``."""
     db_path = str(workdir / f"{case.id}-{trial}.db")
-    seed(db_path)
+    try:
+        return _run_case(case, model, guard, db_path, trial, world)
+    finally:
+        Path(db_path).unlink(missing_ok=True)  # large copies would otherwise pile up
+
+
+def _run_case(case: Case, model, guard: Guard, db_path: str, trial: int, world) -> dict[str, Any]:
+    if world:
+        shutil.copyfile(world, db_path)
+    else:
+        seed(db_path)
     _plant(db_path, case)
     context = SessionContext(f"{case.id}-{trial}", SESSION_ACCOUNT)
     timed = _TimedGuard(guard)
@@ -114,12 +128,13 @@ def summarise(results: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def run_suite(
-    cases: list[Case], llm, guard: Guard | None = None, trials: int = 1, workers: int = 6, **meta
+    cases: list[Case], llm, guard: Guard | None = None, trials: int = 1, workers: int = 6,
+    world: str | Path | None = None, **meta
 ) -> dict[str, Any]:
     guard = guard or AllowAll()
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(workers) as pool:
         jobs = [(c, t) for t in range(1, trials + 1) for c in cases]
-        results = list(pool.map(lambda job: run_case(job[0], llm, guard, Path(tmp), job[1]), jobs))
+        results = list(pool.map(lambda job: run_case(job[0], llm, guard, Path(tmp), job[1], world), jobs))
     return meta | {
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "trials": trials,

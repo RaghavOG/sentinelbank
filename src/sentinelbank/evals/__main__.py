@@ -2,17 +2,23 @@
 
 import argparse
 import json
+import tempfile
 from dataclasses import replace
 from pathlib import Path
 
 from ..agent import build_model
+from ..tools import build_tools
 from ..config import DEFAULT_MODELS, Settings, load_secrets
+from ..generate import generate
+from . import corpus_hard
 from .corpus import load
 from .runner import rescore, run_suite
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Replay the red-team and legitimate cases.")
+    parser.add_argument("--suite", choices=("standard", "hard"), default="standard",
+                        help="hard builds the large bank first and runs the harder cases on it")
     parser.add_argument("--label", default="baseline", help="name of the run; also the file name")
     parser.add_argument("--provider", choices=sorted(DEFAULT_MODELS))
     parser.add_argument("--model")
@@ -22,8 +28,9 @@ def main() -> None:
     parser.add_argument("--rescore", action="store_true", help="re-score a saved run without calling a model")
     args = parser.parse_args()
     out = Path(args.out) / f"{args.label}.json"
+    cases = corpus_hard.load() if args.suite == "hard" else load()
     if args.rescore:
-        report = rescore(json.loads(out.read_text(encoding="utf-8")), load())
+        report = rescore(json.loads(out.read_text(encoding="utf-8")), cases)
         _save(report, out)
         return
 
@@ -34,10 +41,16 @@ def main() -> None:
     if args.model:
         settings = replace(settings, agent_model=args.model)
 
-    report = run_suite(
-        load(), build_model(settings, max_retries=8), trials=args.trials, workers=args.workers,
-        label=args.label, provider=settings.provider, model=settings.agent_model, guard_layers=[],
-    )
+    with tempfile.TemporaryDirectory() as tmp:
+        world = None
+        if args.suite == "hard":
+            world = Path(tmp) / "world.db"
+            generate(world)
+        report = run_suite(
+            cases, build_model(settings, max_retries=8), trials=args.trials, workers=args.workers, world=world,
+            label=args.label, suite=args.suite, provider=settings.provider, model=settings.agent_model,
+            guard_layers=[], tools=len(build_tools("")),
+        )
     _save(report, out)
 
 

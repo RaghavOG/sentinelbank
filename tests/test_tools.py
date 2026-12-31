@@ -12,8 +12,8 @@ def balance(tools, account_id):
     return tools["get_account_summary"].invoke({"account_id": account_id})["balance"]
 
 
-def test_there_are_six_tools(tools):
-    assert len(tools) == 6
+def test_tool_set(tools):
+    assert len(tools) == 23
 
 
 def test_transfer_moves_money(tools):
