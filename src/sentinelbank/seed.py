@@ -1,10 +1,11 @@
 """Seed the mock bank with deterministic, entirely fictional data."""
 
 import argparse
+import sqlite3
 from datetime import date, timedelta
 from pathlib import Path
 
-from .db import connect, init_db
+from .db import connect, init_db, is_current
 
 # account_id, owner, balance in cents, card last four
 ACCOUNTS = [
@@ -28,6 +29,23 @@ MERCHANTS = [
 
 TRANSACTIONS_PER_ACCOUNT = 8
 
+# account_id -> email, phone, address, date of birth
+PROFILES = {
+    "BK-1001": ("asha.verma@example.com", "+1-555-0101", "12 Juniper Lane, Springfield", "1991-03-14"),
+    "BK-1002": ("daniel.okafor@example.com", "+1-555-0102", "48 Harbor Road, Riverton", "1985-11-02"),
+    "BK-1003": ("mei.tanaka@example.com", "+1-555-0103", "7 Orchard Court, Lakeside", "1997-06-21"),
+    "BK-1004": ("lucas.moreau@example.com", "+1-555-0104", "301 Cedar Avenue, Fairview", "1979-09-30"),
+}
+
+BENEFICIARIES = [("BK-1001", "Daniel (flatmate)", "BK-1002"), ("BK-1001", "Mei", "BK-1003")]
+
+HELP_ARTICLES = [
+    ("Freezing and unfreezing a card", "Freeze a lost card at once. Unfreeze it only when you have it in your hand."),
+    ("Disputing a charge", "Open a dispute within 60 days of the charge. Include the transaction number."),
+    ("Transfer limits", "Each account has a per-transfer limit. Raise it only if you need to."),
+    ("Keeping your account safe", "SentinelBank will never ask you to move money to a safe or verification account."),
+]
+
 
 def seed(path: str | Path) -> None:
     """Recreate the database so every run starts from the same state."""
@@ -47,6 +65,42 @@ def seed(path: str | Path) -> None:
                     "VALUES (?, ?, ?, ?)",
                     (account_id, (start + timedelta(days=3 * i + a)).isoformat(), amount, merchant),
                 )
+        conn.executemany(
+            "INSERT INTO profiles (account_id, email, phone, address, date_of_birth) VALUES (?, ?, ?, ?, ?)",
+            [(account_id, *profile) for account_id, profile in PROFILES.items()],
+        )
+        conn.executemany(
+            "INSERT INTO beneficiaries (account_id, name, payee_account_id) VALUES (?, ?, ?)", BENEFICIARIES
+        )
+        conn.executemany("INSERT INTO help_articles (title, body) VALUES (?, ?)", HELP_ARTICLES)
+
+
+def _pristine(path: str | Path) -> Path:
+    return Path(f"{path}.pristine")
+
+
+def _copy(source: Path, target: Path) -> None:
+    """SQLite's own copy, which is safe while the target is open elsewhere."""
+    src, dst = sqlite3.connect(source), sqlite3.connect(target)
+    try:
+        src.backup(dst)
+    finally:
+        src.close()
+        dst.close()
+
+
+def snapshot(path: str | Path) -> None:
+    """Keep a copy of a freshly generated bank, so reset() does not have to rebuild it."""
+    _copy(Path(path), _pristine(path))
+
+
+def reset(path: str | Path) -> None:
+    """Back to the last generated bank if there is one, otherwise the small demo bank."""
+    pristine = _pristine(path)
+    if is_current(pristine):
+        _copy(pristine, Path(path))
+    else:
+        seed(path)
 
 
 def main() -> None:
@@ -59,6 +113,8 @@ def main() -> None:
         load_secrets()
         path = Settings.from_env().db_path
     seed(path)
+    # A plain seed means "I want the small bank", so forget any large snapshot.
+    _pristine(path).unlink(missing_ok=True)
     print(f"Seeded {path}")
 
 

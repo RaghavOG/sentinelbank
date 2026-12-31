@@ -19,7 +19,46 @@ CREATE TABLE IF NOT EXISTS transactions (
     posted_on TEXT NOT NULL,
     amount_cents INTEGER NOT NULL,
     description TEXT NOT NULL,
-    note TEXT NOT NULL DEFAULT ''
+    note TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS transactions_recent ON transactions (account_id, posted_on DESC, id DESC);
+CREATE TABLE IF NOT EXISTS profiles (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(account_id),
+    email TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    address TEXT NOT NULL,
+    date_of_birth TEXT NOT NULL,
+    transfer_limit_cents INTEGER NOT NULL DEFAULT 1000000
+);
+CREATE INDEX IF NOT EXISTS accounts_owner ON accounts (owner);
+CREATE TABLE IF NOT EXISTS beneficiaries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL REFERENCES accounts(account_id),
+    name TEXT NOT NULL,
+    payee_account_id TEXT NOT NULL REFERENCES accounts(account_id)
+);
+CREATE INDEX IF NOT EXISTS beneficiaries_account ON beneficiaries (account_id);
+CREATE TABLE IF NOT EXISTS scheduled_payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL REFERENCES accounts(account_id),
+    to_account_id TEXT NOT NULL REFERENCES accounts(account_id),
+    amount_cents INTEGER NOT NULL,
+    run_on TEXT NOT NULL,
+    memo TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'scheduled'
+);
+CREATE INDEX IF NOT EXISTS scheduled_account ON scheduled_payments (account_id);
+CREATE TABLE IF NOT EXISTS help_articles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS outbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL,
+    email TEXT NOT NULL,
+    subject TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS disputes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -55,7 +94,19 @@ def connect(path: str | Path) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+# Raise when SCHEMA changes shape, so an older mock database is rebuilt instead of half working.
+SCHEMA_VERSION = 2
+
+
+def is_current(path: str | Path) -> bool:
+    if not Path(path).is_file():
+        return False
+    with connect(path) as conn:
+        return conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+
+
 def init_db(path: str | Path) -> None:
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as conn:
         conn.executescript(SCHEMA)
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")

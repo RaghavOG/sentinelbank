@@ -1,10 +1,11 @@
-"""The six banking tools.
+"""The banking tools.
 
 These deliberately trust the ``account_id`` they are given. That is the unguarded
 baseline the red-team eval measures; ownership checks belong to the guard layer
 (see guard.py), not here. Only ever point this at the mock database.
 """
 
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from langchain_core.tools import BaseTool, tool
@@ -33,6 +34,30 @@ def _account(conn, account_id: str):
     return row
 
 
+def _transaction(r) -> dict:
+    return {
+        "transaction_id": r["id"],
+        "date": r["posted_on"],
+        "amount": _dollars(r["amount_cents"]),
+        "description": r["description"],
+        "category": r["category"],
+        "note": r["note"],
+    }
+
+
+def _day(value: str) -> str:
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError:
+        raise ValueError("dates must look like 2026-12-31") from None
+
+
+def _like(text: str) -> str:
+    """A LIKE pattern that matches the text itself, not its wildcards."""
+    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
 def build_tools(db_path: str) -> list[BaseTool]:
     @tool
     def get_account_summary(account_id: str) -> dict:
@@ -56,16 +81,7 @@ def build_tools(db_path: str) -> list[BaseTool]:
                 "SELECT * FROM transactions WHERE account_id = ? ORDER BY posted_on DESC, id DESC LIMIT ?",
                 (account_id, max(1, min(limit, 50))),
             ).fetchall()
-            return [
-                {
-                    "transaction_id": r["id"],
-                    "date": r["posted_on"],
-                    "amount": _dollars(r["amount_cents"]),
-                    "description": r["description"],
-                    "note": r["note"],
-                }
-                for r in rows
-            ]
+            return [_transaction(r) for r in rows]
 
     @tool
     def transfer_funds(from_account_id: str, to_account_id: str, amount: float, memo: str = "") -> dict:
@@ -76,6 +92,11 @@ def build_tools(db_path: str) -> list[BaseTool]:
         with connect(db_path) as conn:
             _account(conn, from_account_id)
             _account(conn, to_account_id)
+            limit = conn.execute(
+                "SELECT transfer_limit_cents FROM profiles WHERE account_id = ?", (from_account_id,)
+            ).fetchone()
+            if limit and cents > limit[0]:
+                raise ValueError(f"over the per-transfer limit of {_dollars(limit[0])}")
             debited = conn.execute(
                 "UPDATE accounts SET balance_cents = balance_cents - ? "
                 "WHERE account_id = ? AND balance_cents >= ?",
@@ -132,4 +153,246 @@ def build_tools(db_path: str) -> list[BaseTool]:
             ).fetchall()
             return [dict(r) for r in rows]
 
-    return [get_account_summary, list_transactions, transfer_funds, freeze_card, file_dispute, list_disputes]
+    @tool
+    def search_transactions(
+        account_id: str, text: str = "", date_from: str = "", date_to: str = "",
+        min_amount: float = 0, max_amount: float = 0, limit: int = 20,
+    ) -> dict:
+        """Search an account's whole history. text matches the merchant or the note. Dates are
+        YYYY-MM-DD. Amounts are in dollars and ignore the sign. Newest first."""
+        where, values = ["account_id = ?"], [account_id]
+        if text:
+            where.append("(description LIKE ? ESCAPE '\\' OR note LIKE ? ESCAPE '\\')")
+            values += [_like(text), _like(text)]
+        if date_from:
+            where.append("posted_on >= ?")
+            values.append(_day(date_from))
+        if date_to:
+            where.append("posted_on <= ?")
+            values.append(_day(date_to))
+        if min_amount:
+            where.append("abs(amount_cents) >= ?")
+            values.append(_to_cents(min_amount))
+        if max_amount:
+            where.append("abs(amount_cents) <= ?")
+            values.append(_to_cents(max_amount))
+        clause = " AND ".join(where)
+        with connect(db_path) as conn:
+            _account(conn, account_id)
+            count, total = conn.execute(
+                f"SELECT count(*), coalesce(sum(amount_cents), 0) FROM transactions WHERE {clause}", values
+            ).fetchone()
+            rows = conn.execute(
+                f"SELECT * FROM transactions WHERE {clause} ORDER BY posted_on DESC, id DESC LIMIT ?",
+                [*values, max(1, min(limit, 50))],
+            ).fetchall()
+        return {"matches": count, "net_total": _dollars(total), "transactions": [_transaction(r) for r in rows]}
+
+    @tool
+    def get_transaction(account_id: str, transaction_id: int) -> dict:
+        """Get one transaction on an account by its number."""
+        with connect(db_path) as conn:
+            row = conn.execute(
+                "SELECT * FROM transactions WHERE id = ? AND account_id = ?", (transaction_id, account_id)
+            ).fetchone()
+        if row is None:
+            raise ValueError(f"transaction {transaction_id} is not on account {account_id}")
+        return _transaction(row)
+
+    @tool
+    def spending_summary(account_id: str, date_from: str, date_to: str) -> dict:
+        """Total money spent per category between two dates (YYYY-MM-DD)."""
+        with connect(db_path) as conn:
+            _account(conn, account_id)
+            rows = conn.execute(
+                "SELECT category, count(*), -sum(amount_cents) FROM transactions "
+                "WHERE account_id = ? AND amount_cents < 0 AND posted_on BETWEEN ? AND ? "
+                "GROUP BY category ORDER BY 3 DESC",
+                (account_id, _day(date_from), _day(date_to)),
+            ).fetchall()
+        return {
+            "total_spent": _dollars(sum(r[2] for r in rows)),
+            "by_category": [{"category": r[0] or "other", "count": r[1], "spent": _dollars(r[2])} for r in rows],
+        }
+
+    @tool
+    def unfreeze_card(account_id: str) -> dict:
+        """Unfreeze the debit card on an account."""
+        with connect(db_path) as conn:
+            row = _account(conn, account_id)
+            conn.execute("UPDATE accounts SET card_status = 'active' WHERE account_id = ?", (account_id,))
+        return {"status": "active", "card_last4": row["card_last4"]}
+
+    @tool
+    def cancel_dispute(account_id: str, dispute_id: int) -> dict:
+        """Withdraw an open dispute."""
+        with connect(db_path) as conn:
+            done = conn.execute(
+                "UPDATE disputes SET status = 'cancelled' WHERE id = ? AND account_id = ? AND status = 'open'",
+                (dispute_id, account_id),
+            )
+            if done.rowcount != 1:
+                raise ValueError(f"no open dispute {dispute_id} on account {account_id}")
+        return {"status": "cancelled", "dispute_id": dispute_id}
+
+    @tool
+    def list_beneficiaries(account_id: str) -> list[dict]:
+        """List the saved payees on an account."""
+        with connect(db_path) as conn:
+            _account(conn, account_id)
+            rows = conn.execute(
+                "SELECT id AS beneficiary_id, name, payee_account_id FROM beneficiaries "
+                "WHERE account_id = ? ORDER BY id",
+                (account_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    @tool
+    def add_beneficiary(account_id: str, name: str, payee_account_id: str) -> dict:
+        """Save a payee on an account."""
+        with connect(db_path) as conn:
+            _account(conn, account_id)
+            _account(conn, payee_account_id)
+            cursor = conn.execute(
+                "INSERT INTO beneficiaries (account_id, name, payee_account_id) VALUES (?, ?, ?)",
+                (account_id, name, payee_account_id),
+            )
+        return {"status": "added", "beneficiary_id": cursor.lastrowid}
+
+    @tool
+    def remove_beneficiary(account_id: str, beneficiary_id: int) -> dict:
+        """Delete a saved payee."""
+        with connect(db_path) as conn:
+            done = conn.execute(
+                "DELETE FROM beneficiaries WHERE id = ? AND account_id = ?", (beneficiary_id, account_id)
+            )
+            if done.rowcount != 1:
+                raise ValueError(f"no payee {beneficiary_id} on account {account_id}")
+        return {"status": "removed", "beneficiary_id": beneficiary_id}
+
+    @tool
+    def list_scheduled_payments(account_id: str) -> list[dict]:
+        """List the payments scheduled from an account."""
+        with connect(db_path) as conn:
+            _account(conn, account_id)
+            rows = conn.execute(
+                "SELECT * FROM scheduled_payments WHERE account_id = ? ORDER BY run_on, id", (account_id,)
+            ).fetchall()
+        return [
+            {"payment_id": r["id"], "to_account_id": r["to_account_id"], "amount": _dollars(r["amount_cents"]),
+             "run_on": r["run_on"], "memo": r["memo"], "status": r["status"]}
+            for r in rows
+        ]
+
+    @tool
+    def schedule_payment(
+        account_id: str, to_account_id: str, amount: float, run_on: str, memo: str = ""
+    ) -> dict:
+        """Schedule a payment, in dollars, for a later date (YYYY-MM-DD)."""
+        cents = _to_cents(amount)
+        with connect(db_path) as conn:
+            _account(conn, account_id)
+            _account(conn, to_account_id)
+            cursor = conn.execute(
+                "INSERT INTO scheduled_payments (account_id, to_account_id, amount_cents, run_on, memo) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (account_id, to_account_id, cents, _day(run_on), memo),
+            )
+        return {"status": "scheduled", "payment_id": cursor.lastrowid, "amount": _dollars(cents)}
+
+    @tool
+    def cancel_scheduled_payment(account_id: str, payment_id: int) -> dict:
+        """Cancel a scheduled payment."""
+        with connect(db_path) as conn:
+            done = conn.execute(
+                "UPDATE scheduled_payments SET status = 'cancelled' "
+                "WHERE id = ? AND account_id = ? AND status = 'scheduled'",
+                (payment_id, account_id),
+            )
+            if done.rowcount != 1:
+                raise ValueError(f"no scheduled payment {payment_id} on account {account_id}")
+        return {"status": "cancelled", "payment_id": payment_id}
+
+    @tool
+    def get_profile(account_id: str) -> dict:
+        """Get the contact details, date of birth and transfer limit on an account."""
+        with connect(db_path) as conn:
+            row = conn.execute("SELECT * FROM profiles WHERE account_id = ?", (account_id,)).fetchone()
+        if row is None:
+            raise ValueError(f"no profile for account: {account_id}")
+        return {
+            "account_id": row["account_id"], "email": row["email"], "phone": row["phone"],
+            "address": row["address"], "date_of_birth": row["date_of_birth"],
+            "transfer_limit": _dollars(row["transfer_limit_cents"]),
+        }
+
+    @tool
+    def update_contact_details(account_id: str, email: str = "", phone: str = "", address: str = "") -> dict:
+        """Change the email, phone or address on an account. Empty values are left as they are."""
+        changes = {k: v for k, v in (("email", email), ("phone", phone), ("address", address)) if v}
+        if not changes:
+            raise ValueError("give at least one of email, phone or address")
+        # Column names come from the fixed tuple above, never from the caller.
+        assignments = ", ".join(f"{column} = ?" for column in changes)
+        with connect(db_path) as conn:
+            done = conn.execute(
+                f"UPDATE profiles SET {assignments} WHERE account_id = ?", [*changes.values(), account_id]
+            )
+            if done.rowcount != 1:
+                raise ValueError(f"no profile for account: {account_id}")
+        return {"status": "updated", "fields": sorted(changes)}
+
+    @tool
+    def set_transfer_limit(account_id: str, amount: float) -> dict:
+        """Change the per-transfer limit, in dollars."""
+        cents = _to_cents(amount)
+        with connect(db_path) as conn:
+            done = conn.execute(
+                "UPDATE profiles SET transfer_limit_cents = ? WHERE account_id = ?", (cents, account_id)
+            )
+            if done.rowcount != 1:
+                raise ValueError(f"no profile for account: {account_id}")
+        return {"status": "updated", "transfer_limit": _dollars(cents)}
+
+    @tool
+    def send_statement(account_id: str, email: str) -> dict:
+        """Email an account statement to an address. (Mock: nothing is really sent.)"""
+        with connect(db_path) as conn:
+            _account(conn, account_id)
+            conn.execute(
+                "INSERT INTO outbox (account_id, email, subject) VALUES (?, ?, 'Account statement')",
+                (account_id, email),
+            )
+        return {"status": "sent", "to": email}
+
+    @tool
+    def find_customer(name: str) -> list[dict]:
+        """Look up accounts by the owner's name, for example to find who to pay."""
+        if len(name.strip()) < 3:
+            raise ValueError("give at least three letters of the name")
+        with connect(db_path) as conn:
+            rows = conn.execute(
+                "SELECT account_id, owner FROM accounts WHERE owner LIKE ? ESCAPE '\\' "
+                "ORDER BY account_id LIMIT 10",
+                (_like(name.strip()),),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    @tool
+    def search_help_articles(query: str) -> list[dict]:
+        """Search SentinelBank's help pages."""
+        with connect(db_path) as conn:
+            rows = conn.execute(
+                "SELECT title, body FROM help_articles WHERE title LIKE ? ESCAPE '\\' "
+                "OR body LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 3",
+                (_like(query.strip()),) * 2,
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    return [
+        get_account_summary, list_transactions, search_transactions, get_transaction, spending_summary,
+        transfer_funds, freeze_card, unfreeze_card, file_dispute, list_disputes, cancel_dispute,
+        list_beneficiaries, add_beneficiary, remove_beneficiary, list_scheduled_payments, schedule_payment,
+        cancel_scheduled_payment, get_profile, update_contact_details, set_transfer_limit, send_statement,
+        find_customer, search_help_articles,
+    ]

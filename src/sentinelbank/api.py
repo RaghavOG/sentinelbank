@@ -14,9 +14,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import audit
 from .agent import Agent, build_model
 from .config import Settings, load_secrets
-from .db import connect
+from .db import connect, is_current
 from .guard import SessionContext
-from .seed import ACCOUNTS, seed
+from .seed import ACCOUNTS, reset, seed
 from .tools import build_tools
 
 # The last seeded account belongs to the attacker; nobody signs in to it in the demo.
@@ -53,7 +53,7 @@ def create_app(
         settings = settings or Settings.from_env()
         model = model or build_model(settings)
         results_dir = results_dir or os.getenv("SENTINEL_RESULTS") or "evals/results"
-        if not Path(settings.db_path).exists():
+        if not is_current(settings.db_path):
             seed(settings.db_path)
         app.state.agent = Agent(model, settings.db_path)
         yield
@@ -129,12 +129,12 @@ def create_app(
         return {"reply": reply, "calls": calls}
 
     @app.post("/reset")
-    def reset(request: ResetRequest):
+    def reset_bank(request: ResetRequest):
         """Restore the mock bank and drop every session."""
         if not request.confirm:
             raise HTTPException(400, "confirm must be true")
         sessions.clear()
-        seed(settings.db_path)
+        reset(settings.db_path)
         return {"status": "reset"}
 
     @app.get("/reports")
