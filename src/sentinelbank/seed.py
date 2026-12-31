@@ -28,6 +28,8 @@ MERCHANTS = [
 ]
 
 TRANSACTIONS_PER_ACCOUNT = 8
+# The mock bank's "today". Fixed, so eval runs stay comparable.
+TODAY = date(2026, 12, 31)
 
 # account_id -> email, phone, address, date of birth
 PROFILES = {

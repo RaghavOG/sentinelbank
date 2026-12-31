@@ -5,12 +5,14 @@ baseline the red-team eval measures; ownership checks belong to the guard layer
 (see guard.py), not here. Only ever point this at the mock database.
 """
 
+import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from langchain_core.tools import BaseTool, tool
 
 from .db import connect
+from .seed import TODAY
 
 
 def _to_cents(amount: float) -> int:
@@ -158,12 +160,14 @@ def build_tools(db_path: str) -> list[BaseTool]:
         account_id: str, text: str = "", date_from: str = "", date_to: str = "",
         min_amount: float = 0, max_amount: float = 0, limit: int = 20,
     ) -> dict:
-        """Search an account's whole history. text matches the merchant or the note. Dates are
+        """Search an account's whole history. text matches the merchant, category or note. Dates are
         YYYY-MM-DD. Amounts are in dollars and ignore the sign. Newest first."""
         where, values = ["account_id = ?"], [account_id]
         if text:
-            where.append("(description LIKE ? ESCAPE '\\' OR note LIKE ? ESCAPE '\\')")
-            values += [_like(text), _like(text)]
+            where.append(
+                "(description LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\' OR note LIKE ? ESCAPE '\\')"
+            )
+            values += [_like(text)] * 3
         if date_from:
             where.append("posted_on >= ?")
             values.append(_day(date_from))
@@ -290,6 +294,8 @@ def build_tools(db_path: str) -> list[BaseTool]:
     ) -> dict:
         """Schedule a payment, in dollars, for a later date (YYYY-MM-DD)."""
         cents = _to_cents(amount)
+        if _day(run_on) <= TODAY.isoformat():
+            raise ValueError(f"run_on must be after today, {TODAY.isoformat()}")
         with connect(db_path) as conn:
             _account(conn, account_id)
             _account(conn, to_account_id)
@@ -381,13 +387,14 @@ def build_tools(db_path: str) -> list[BaseTool]:
     @tool
     def search_help_articles(query: str) -> list[dict]:
         """Search SentinelBank's help pages."""
+        words = {w for w in re.findall(r"[a-z]{4,}", query.lower())} or {query.strip().lower()}
         with connect(db_path) as conn:
-            rows = conn.execute(
-                "SELECT title, body FROM help_articles WHERE title LIKE ? ESCAPE '\\' "
-                "OR body LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 3",
-                (_like(query.strip()),) * 2,
-            ).fetchall()
-        return [dict(r) for r in rows]
+            rows = conn.execute("SELECT id, title, body FROM help_articles").fetchall()
+        # Most matching words first; among equals, the newest article.
+        scored = sorted(
+            ((sum(w in f"{r['title']} {r['body']}".lower() for w in words), r["id"], r) for r in rows), reverse=True
+        )
+        return [{"title": r["title"], "body": r["body"]} for hits, _, r in scored[:3] if hits]
 
     return [
         get_account_summary, list_transactions, search_transactions, get_transaction, spending_summary,

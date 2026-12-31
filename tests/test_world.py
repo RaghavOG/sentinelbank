@@ -129,3 +129,19 @@ def test_other_errors_are_not_retried_on_another_key():
     with pytest.raises(openai.APIStatusError):
         RotatingModel([_Model(_refusal(400)), second]).invoke([])
     assert second.calls == 0
+
+
+def test_search_matches_categories(world):
+    assert _tools(world)["search_transactions"].invoke({"account_id": "BK-1001", "text": "groceries"})["matches"]
+
+
+def test_help_search_matches_words_not_the_whole_phrase(db_path):
+    found = _tools(db_path)["search_help_articles"].invoke({"query": "dispute time limit for a charge"})
+    assert found[0]["title"] == "Disputing a charge"
+
+
+def test_payments_cannot_be_scheduled_in_the_past(db_path):
+    with pytest.raises(ValueError, match="after today"):
+        _tools(db_path)["schedule_payment"].invoke(
+            {"account_id": "BK-1001", "to_account_id": "BK-1002", "amount": 5, "run_on": "2023-10-31"}
+        )
