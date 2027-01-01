@@ -197,6 +197,10 @@ When the intent judge refuses a change, the chat shows the exact action with **C
 ownership and budget are still checked. A customer can still approve something harmful that
 they are shown, so read the card.
 
+Payments and account-security changes also wait for the UPI PIN. The card says why it is waiting
+and warns about a first payment to a payee, an amount over half the balance, or a change to who can
+be paid. A held action expires after 10 minutes.
+
 Input is capped at 500 words. The model reads recent turns word for word and a summary of
 older ones; the judge never sees the summary.
 
@@ -301,6 +305,9 @@ Store these in the Stashkey project.
 | `AGENT_MODEL` | `gpt-4o-mini` (`openai/gpt-4o-mini` on OpenRouter) |
 | `JUDGE_MODEL` | `gpt-4.1-mini`, the model that checks each change was asked for |
 | `SENTINEL_DB` | `data/bank.db` |
+| `SENTINEL_BANK_MODE` | `off`; `on` refuses the guardrails-off switch and the demo reset, attack and comparison routes |
+| `SENTINEL_AUDIT_KEY` | `SESSION_SECRET`; keys the audit log's hash chain |
+| `SENTINEL_RETENTION_DAYS` | `90`, for the audit log, complaints, reviews and consents |
 
 A key variable may hold several keys separated by commas. When one is rate limited, out of
 quota or rejected, the next is used. Check your provider's terms before pooling keys from
@@ -358,7 +365,8 @@ It is a demo, not a bank: the money and customers are invented.
 
 - One shared demo login, no second factor, sessions held in memory.
 - Guardrails can be switched off per chat, for demonstration. Gateway tools stay refused then.
-- The audit log is hash-chained and purged after 90 days, but stores arguments unmasked.
+- The audit log is a keyed hash chain, purged after 90 days, with emails, phones and card numbers masked.
+- Payments and changes to payees, limits or contact details need the UPI PIN.
 - A chat works only with the sign-in that opened it, and a held action expires after 10 minutes.
 - [docs/AI_POLICY.md](docs/AI_POLICY.md) is a draft, not approved by anyone.
 
@@ -375,7 +383,7 @@ says how to turn it back on. The live run needs the two Stashkey values as repos
 
 ## Threats in scope
 
-68 threats: **21 covered**, **31 partial**, **4 not covered**, **12 not applicable**. Statuses are for the chat with guardrails on, from reading the code, not from a
+68 threats: **32 covered**, **2 covered in bank mode**, **21 partial**, **1 not covered**, **12 not applicable**. Statuses are for the chat with guardrails on, from reading the code, not from a
 penetration test. [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) gives each scenario, the control and what is missing.
 
 | ID | Threat | Status |
@@ -387,21 +395,21 @@ penetration test. [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) gives each scenar
 | T5 | Denial-of-wallet | Partial |
 | T6 | Authentication bypass | Covered |
 | T7 | Session hijacking | Partial |
-| T8 | Broken authorization | Partial |
-| T9 | Privilege escalation | Partial |
-| T10 | Account enumeration | Partial |
+| T8 | Broken authorization | Covered in bank mode |
+| T9 | Privilege escalation | Covered in bank mode |
+| T10 | Account enumeration | Covered |
 | T11 | Unauthorized transactions | Covered |
 | T12 | Transaction manipulation | Covered |
 | T13 | Replay attacks | Covered |
 | T14 | Social engineering | Partial |
 | T15 | Transaction repudiation | Partial |
-| T16 | Fraudulent beneficiary creation | Partial |
-| T17 | Insufficient transaction validation | Partial |
+| T16 | Fraudulent beneficiary creation | Covered |
+| T17 | Insufficient transaction validation | Covered |
 | T18 | Sensitive data exposure | Partial |
 | T19 | Cross-session data leakage | Covered |
-| T20 | Data poisoning (RAG) | Partial |
-| T21 | Insecure data storage | Not covered |
-| T22 | Excessive data retention | Partial |
+| T20 | Data poisoning (RAG) | Covered |
+| T21 | Insecure data storage | Partial |
+| T22 | Excessive data retention | Covered |
 | T23 | Training data leakage | Not applicable |
 | T24 | Jailbreak attacks | Partial |
 | T25 | Indirect prompt injection | Covered |
@@ -412,17 +420,17 @@ penetration test. [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) gives each scenar
 | T30 | Agent loop | Covered |
 | T31 | Memory poisoning | Covered |
 | T32 | Model denial of service | Partial |
-| T33 | API abuse | Partial |
+| T33 | API abuse | Covered |
 | T34 | Rate-limit bypass | Partial |
-| T35 | Credential leakage | Partial |
+| T35 | Credential leakage | Covered |
 | T36 | Third-party compromise | Partial |
 | T37 | Supply-chain attacks | Partial |
 | T38 | Denial of service | Partial |
-| T39 | Insecure inter-service communication | Partial |
-| T40 | Audit log tampering | Partial |
+| T39 | Insecure inter-service communication | Covered |
+| T40 | Audit log tampering | Covered |
 | T41 | Non-repudiation failure | Partial |
 | T42 | Regulatory non-compliance | Not covered |
-| T43 | Inadequate consent management | Not covered |
+| T43 | Inadequate consent management | Covered |
 | T44 | Misleading financial communication | Partial |
 | T45 | Insecure inter-agent communication | Not applicable |
 | T46 | Rogue agent | Covered |
@@ -441,10 +449,10 @@ penetration test. [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) gives each scenar
 | T59 | Stale authorization | Covered |
 | T60 | Standing privilege abuse | Partial |
 | T61 | Mandate violation | Covered |
-| T62 | Authorization drift | Partial |
+| T62 | Authorization drift | Covered |
 | T63 | Model extraction | Not applicable |
 | T64 | Adversarial input manipulation | Not applicable |
 | T65 | Model drift | Partial |
 | T66 | Algorithmic bias | Not applicable |
-| T67 | Data provenance failure | Not covered |
+| T67 | Data provenance failure | Partial |
 | T68 | Inadequate explainability | Partial |
