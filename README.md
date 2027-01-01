@@ -55,6 +55,20 @@ means "stopped these attacks", not "cannot be attacked". The PIN step is not par
 
 It runs against a mock database only.
 
+## Hosted on Vercel
+
+`vercel.json` runs two services: the web app, which is public, and the API, which has no public
+address and is reached only through the web app. Every page and API route needs a sign-in, checked by
+the middleware and again by the API. Sessions are signed, expire after 8 hours and use a `Secure`,
+`HttpOnly`, `SameSite=Strict` cookie.
+
+Set `STASHKEY_URL`, `STASHKEY_TOKEN`, `SENTINEL_PASSWORD` (16+ characters), `SESSION_SECRET` (32+),
+`SENTINEL_DB=/tmp/bank.db` and optionally `SENTINEL_DAILY_RUNS`. The API refuses to start without a
+strong password.
+
+Limits of this setup: chats, the mock bank, login throttling and the daily cap live in each server
+instance, so a restart resets them, and a logged-out token stays valid elsewhere until it expires.
+
 ## How it works
 
 ```
