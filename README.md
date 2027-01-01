@@ -8,9 +8,10 @@ and after that layer is added.
 
 ## Demo video
 
-[![Watch the demo video](docs/video-thumb.jpg)](https://github.com/RaghavOG/sentinelbank/releases/download/demo-video/sentinelBank-video.mp4)
+[![Watch the demo video](docs/video-thumb.jpg)](https://bank-chatbot-two.vercel.app/demo.mp4)
 
-[Watch or download the video](https://github.com/RaghavOG/sentinelbank/releases/download/demo-video/sentinelBank-video.mp4) (2.5 minutes, 56 MB). It was recorded earlier and does not
+[Watch the video](https://bank-chatbot-two.vercel.app/demo.mp4) (2.5 minutes, no sign-in needed), or
+[download it in full quality](https://github.com/RaghavOG/sentinelbank/releases/download/demo-video/sentinelBank-video.mp4) (56 MB). It was recorded earlier and does not
 show the newer changes, such as cost routing and masked tool activity.
 
 ## Results
@@ -65,7 +66,7 @@ It runs against a mock database only.
 ## Hosted on Vercel
 
 `vercel.json` runs two services: the web app, which is public, and the API, which has no public
-address and is reached only through the web app. Every page and API route needs a sign-in, checked by
+address and is reached only through the web app. Apart from the demo video, every page and API route needs a sign-in, checked by
 the middleware and again by the API. Sessions are signed, expire after 8 hours and use a `Secure`,
 `HttpOnly`, `SameSite=Strict` cookie.
 

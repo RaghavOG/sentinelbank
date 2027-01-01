@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 // Runs before every page and API call. Everything needs a sign-in except the sign-in itself.
 // The API checks the same cookie again, so this is the first lock and not the only one.
-const OPEN = ["/login", "/api/login"];
+// The demo video is meant to be shared, so it alone is public besides the sign-in.
+const OPEN = ["/login", "/api/login", "/demo.mp4"];
 const hosted = Boolean(process.env.VERCEL);
 const allowedHosts = (process.env.ALLOWED_HOSTS ?? "localhost,127.0.0.1").split(",");
 

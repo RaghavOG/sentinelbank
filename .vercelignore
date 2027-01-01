@@ -13,3 +13,4 @@ Dockerfile
 tests
 .pytest_cache
 *.mp4
+!web/public/demo.mp4

@@ -15,3 +15,4 @@ data/
 
 # The demo video is a release file, not part of the repository.
 *.mp4
+!web/public/demo.mp4
