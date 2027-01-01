@@ -19,6 +19,33 @@ type Costs = {
     escalation_percent: number | null;
     tiers: Record<string, number>;
   };
+  strategy: string;
+  strategies: null | {
+    cases: number;
+    strategies: Record<
+      string,
+      Side & {
+        ttft_ms: number | null;
+        tokens_per_second: number | null;
+        cost_per_request_usd: number | null;
+        escalation_percent: number | null;
+        escalated: number;
+        escalated_correct_before: number;
+        escalated_correct_after: number;
+      }
+    >;
+  };
+  live: {
+    strategy: string;
+    requests: number;
+    ttft_ms: number | null;
+    total_ms: number | null;
+    tokens_per_second: number | null;
+    cost_usd: number | null;
+    escalated_percent: number;
+    stopped_percent: number;
+    models: Record<string, number>;
+  }[];
   recent: {
     query: string;
     tier: number;
@@ -32,6 +59,7 @@ type Costs = {
 
 const dollars = (v: number | null) => (v === null ? "–" : `$${v.toFixed(v < 0.01 ? 5 : 3)}`);
 const percent = (v: number | null) => (v === null ? "–" : `${v.toFixed(1)}%`);
+const millis = (v: number | null) => (v === null ? "–" : `${Math.round(v)} ms`);
 
 export default function CostsPage() {
   const [data, setData] = useState<Costs | null>(null);
@@ -82,6 +110,67 @@ export default function CostsPage() {
           </Panel>
         </div>
       )}
+
+      <Panel title="Chat strategies compared">
+        {!data.strategies ? (
+          <p className="text-sm text-muted-foreground">
+            Not measured yet. Run <code>python -m sentinelbank.evals.routing --streaming</code> to fill this in.
+          </p>
+        ) : (
+          <Rows
+            head={[
+              "Strategy",
+              "Correct",
+              "First word",
+              "Whole reply",
+              "Tokens/s",
+              "Cost each",
+              "Escalated",
+              "Right before → after",
+            ]}
+            rows={Object.entries(data.strategies.strategies).map(([name, s]) => [
+              name,
+              percent(s.accuracy),
+              millis(s.ttft_ms),
+              millis(s.latency_ms),
+              s.tokens_per_second === null ? "–" : Math.round(s.tokens_per_second),
+              dollars(s.cost_per_request_usd),
+              percent(s.escalation_percent),
+              s.escalated ? `${s.escalated_correct_before} → ${s.escalated_correct_after} of ${s.escalated}` : "–",
+            ])}
+          />
+        )}
+      </Panel>
+
+      <Panel title="Chat speed and cost, since this server started">
+        <Rows
+          empty="Nothing yet. Ask the assistant something."
+          head={["Strategy", "Requests", "First word", "Whole reply", "Tokens/s", "Cost each", "Escalated", "Stopped"]}
+          rows={data.live.map((r) => [
+            r.strategy,
+            r.requests,
+            millis(r.ttft_ms),
+            millis(r.total_ms),
+            r.tokens_per_second === null ? "–" : Math.round(r.tokens_per_second),
+            dollars(r.cost_usd),
+            percent(r.escalated_percent),
+            percent(r.stopped_percent),
+          ])}
+        />
+        {data.live.length > 0 && (
+          <p className="mt-2 text-xs text-muted-foreground">
+            Models used:{" "}
+            {data.live
+              .map(
+                (r) =>
+                  `${r.strategy}: ${Object.entries(r.models)
+                    .map(([m, n]) => `${m} ×${n}`)
+                    .join(", ")}`,
+              )
+              .join(" · ")}
+          </p>
+        )}
+      </Panel>
 
       <Panel title="Latest requests">
         {!data.enabled ? (

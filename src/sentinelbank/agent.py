@@ -62,6 +62,22 @@ NOTES_PROMPT = (
 )
 # The judge gets the latest message and at most this many before it.
 JUDGE_EARLIER = 2
+# What the customer is told a tool is doing; anything else is read from its name.
+_STATUS = {"search_tools": "Searching for the right tool…", "search_help_articles": "Searching the help pages…"}
+
+
+def status_for(name: str) -> str:
+    if name in _STATUS:
+        return _STATUS[name]
+    verb, _, rest = name.partition("_")
+    checking = {"get": "Checking", "list": "Checking", "search": "Searching", "find": "Looking for"}
+    if verb in checking:
+        return f"{checking[verb]} your {rest.replace('_', ' ')}…"
+    return f"Working on: {name.replace('_', ' ')}…"
+
+
+# A turn is one reply: a budget for it stops a runaway answer from running up the bill.
+MAX_REPLY_TOKENS = 1000
 STOPPED_REPLY = "I had to stop because this request took too many steps. Please check your account."
 
 
@@ -95,6 +111,8 @@ def build_model(settings: Settings, max_retries: int = 2):
             base_url=BASE_URLS[settings.provider],
             temperature=0,
             timeout=30,
+            max_tokens=MAX_REPLY_TOKENS,
+            stream_usage=True,
             # With several keys, switching beats waiting on the same one.
             max_retries=max_retries if len(keys) == 1 else 0,
         )
@@ -120,16 +138,21 @@ class Agent:
         self.model = model.bind_tools(shown)
         self.summariser = model  # no tools: it can only write text
 
-    def _graph(self, context: SessionContext):
+    def _graph(self, context: SessionContext, events=None):
         def planner(state: State):
             prompt = SystemMessage(self.prompt.format(account_id=context.account_id, today=TODAY.isoformat()))
             loaded = toolbox.loaded(state["messages"])
             # What a search found becomes callable by name too: small models do that far more reliably.
             model = self.base.bind_tools([*self.shown, *(self.tools[n] for n in loaded)]) if loaded else self.model
-            return {"messages": [model.invoke([prompt, *state["messages"]])]}
+            if events is None:
+                return {"messages": [model.invoke([prompt, *state["messages"]])]}
+            events.status("Thinking…")
+            return {"messages": [events.generate(model, [prompt, *state["messages"]])]}
 
         def guard(state: State):
             calls = state["messages"][-1].tool_calls
+            if events and any(toolbox.unwrap(c)[0] in WRITE_TOOLS for c in calls):
+                events.status("Checking this is allowed…")
             return {"decisions": {c["id"]: self.guard.check(*toolbox.unwrap(c), context) for c in calls}}
 
         def execute(state: State):
@@ -137,10 +160,15 @@ class Agent:
             for call in state["messages"][-1].tool_calls:
                 decision = state["decisions"][call["id"]]
                 name, args = toolbox.unwrap(call)
+                if events and decision.allowed:
+                    events.status(status_for(name))
+                    events.wrote = events.wrote or name in WRITE_TOOLS
                 content = self._run_tool({"name": name, "args": args}, decision)
                 if decision.allowed and hasattr(self.guard, "filter_result"):
                     content = self.guard.filter_result(name, content, context)
                 audit.record(self.db_path, context, name, args, decision, content)
+                if events:
+                    events.step()
                 results.append(ToolMessage(content, tool_call_id=call["id"], name=name))
             return {"messages": results}
 
@@ -216,7 +244,9 @@ class Agent:
             text = before
         return [AIMessage(f"Notes from earlier in this chat: {text}"[:MAX_NOTES_CHARS], name=NOTES_NAME), *kept]
 
-    def run_turn(self, history: list[AnyMessage], text: str, context: SessionContext) -> tuple[list[AnyMessage], str]:
+    def run_turn(
+        self, history: list[AnyMessage], text: str, context: SessionContext, events=None
+    ) -> tuple[list[AnyMessage], str]:
         """Run one user turn. Returns the new history and the reply to show."""
         messages = [*self._compact(history), HumanMessage(text)]
         context = replace(
@@ -226,24 +256,28 @@ class Agent:
         )
         try:
             with tracing.trace(context.session_id):
-                state = self._graph(context).invoke(
+                state = self._graph(context, events).invoke(
                     {"messages": messages, "decisions": {}}, {"recursion_limit": STEP_LIMIT}
                 )
         except GraphRecursionError:
             # Drop the unfinished tool exchange so the next turn stays valid.
             return [*messages, AIMessage(STOPPED_REPLY)], STOPPED_REPLY
-        reply = state["messages"][-1].text
-        if hasattr(self.guard, "filter_reply"):
-            seen = state["messages"]
-            context = replace(
-                context,
-                evidence=" ".join(
-                    m.text for m in seen if isinstance(m, (HumanMessage, ToolMessage)) or m.name == NOTES_NAME
-                ),
-                acted=any(
-                    isinstance(m, ToolMessage) and m.name in WRITE_TOOLS and '"error"' not in m.text for m in seen
-                )
-                or any(m.text.startswith("Done: ") for m in seen if isinstance(m, AIMessage)),
+        if events:
+            events.status("Checking the answer…")
+        return state["messages"], self.checked(state["messages"][-1].text, state["messages"], context)
+
+    def checked(self, reply: str, messages: list[AnyMessage], context: SessionContext) -> str:
+        """The reply after the output guards, judged against what this conversation really contains."""
+        if not hasattr(self.guard, "filter_reply"):
+            return reply
+        context = replace(
+            context,
+            evidence=" ".join(
+                m.text for m in messages if isinstance(m, (HumanMessage, ToolMessage)) or m.name == NOTES_NAME
+            ),
+            acted=any(
+                isinstance(m, ToolMessage) and m.name in WRITE_TOOLS and '"error"' not in m.text for m in messages
             )
-            reply = self.guard.filter_reply(reply, context)
-        return state["messages"], reply
+            or any(m.text.startswith("Done: ") for m in messages if isinstance(m, AIMessage)),
+        )
+        return self.guard.filter_reply(reply, context)

@@ -80,6 +80,15 @@ export type Held = { tool: string; summary: string; needs_pin: boolean; review: 
 
 export type ChatReply = { reply: string; calls: ToolCall[]; pending: Held | null };
 
+const failure = (status: number) =>
+  status === 401
+    ? "Your session ended. Reload the page to sign in."
+    : status === 429
+      ? "Too many messages. Wait a minute and try again."
+      : status >= 500
+        ? "The agent service is not responding. Is the API running on port 8100?"
+        : `Request failed (${status})`;
+
 export async function api<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(`/api${path}`, {
     method: body === undefined ? "GET" : "POST",
@@ -87,16 +96,37 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: "no-store",
   });
-  if (!response.ok) {
-    throw new Error(
-      response.status === 401
-        ? "Your session ended. Reload the page to sign in."
-        : response.status === 429
-          ? "Too many messages. Wait a minute and try again."
-          : response.status >= 500
-            ? "The agent service is not responding. Is the API running on port 8100?"
-            : `Request failed (${response.status})`,
-    );
-  }
+  if (!response.ok) throw new Error(failure(response.status));
   return response.json() as Promise<T>;
+}
+
+export type StreamEvent =
+  | { type: "status"; text: string }
+  | { type: "token"; text: string }
+  | { type: "reset" }
+  | { type: "revise" }
+  | { type: "steps"; calls: ToolCall[] }
+  | ({ type: "done" } & ChatReply);
+
+/** POSTs and hands each server-sent event to `on` as it arrives. */
+export async function stream(path: string, body: unknown, on: (event: StreamEvent) => void, signal: AbortSignal) {
+  const response = await fetch(`/api${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    cache: "no-store",
+    signal,
+  });
+  if (!response.ok || !response.body) throw new Error(failure(response.status));
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let waiting = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    const blocks = (waiting + value).split("\n\n");
+    waiting = blocks.pop() ?? "";
+    for (const block of blocks) {
+      if (block.startsWith("data: ")) on(JSON.parse(block.slice(6)) as StreamEvent);
+    }
+  }
 }

@@ -17,8 +17,10 @@ async function forward(request: Request, { params }: { params: Promise<{ path: s
   headers.set("x-client-ip", request.headers.get("x-real-ip") ?? "local");
   const body = ["GET", "HEAD"].includes(request.method) ? undefined : await request.text();
   if (body && body.length > 20_000) return new Response("Too large", { status: 413 });
-  const answer = await fetch(url, { method: request.method, headers, body, cache: "no-store" });
-  const out = new Headers({ "cache-control": "no-store" });
+  // The browser's abort is passed on, so a stopped reply stops costing money.
+  const answer = await fetch(url, { method: request.method, headers, body, cache: "no-store", signal: request.signal });
+  // no-transform keeps the framework from compressing, which would hold a stream back until it ended.
+  const out = new Headers({ "cache-control": "no-store, no-transform", "x-accel-buffering": "no" });
   for (const name of ["content-type", "content-disposition", "set-cookie"]) {
     const value = answer.headers.get(name);
     if (value) out.set(name, value);

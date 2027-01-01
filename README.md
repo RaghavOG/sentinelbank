@@ -166,6 +166,24 @@ misses were on the mid tier, and no answer was retried: a confident wrong answer
 The run used OpenRouter list prices for the small model. The retry check was fixed for curly
 apostrophes after this run. Routing stays off by default.
 
+### Streaming and progressive answers
+
+The chat streams over server-sent events (`/chat/stream`): real model tokens, the step now running,
+and a **Stop** button. `SENTINEL_CHAT_STRATEGY` picks how answers are produced:
+
+| Value | How |
+| --- | --- |
+| `single` (default) | One model, `AGENT_MODEL` |
+| `routed` | A small model rates the request first, then the matching tier answers |
+| `progressive` | Rules pick the starting tier; the draft is checked and improved once if it looks wrong |
+
+Replies are masked while they stream, holding back the last few words. The amount check needs the
+whole answer, so its warning or correction appears after the text has been shown. A turn that changed
+something is never run again, and Stop does not interrupt one.
+
+`python -m sentinelbank.evals.routing --streaming` compares the three and fills the **Costs** page.
+**Not yet measured.**
+
 ### Tracing
 
 With `SENTINEL_TRACING=on` and `LANGSMITH_API_KEY`, chat turns are traced to LangSmith. Emails,

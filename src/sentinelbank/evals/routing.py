@@ -11,13 +11,19 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .. import audit
 from ..config import Settings, load_secrets
 from ..guard import AllowAll
+from ..layers import Grounding, Pipeline
+from ..progressive import ProgressiveAgent
 from ..routing import TIER_NAMES, RoutedAgent, build_tiers, cost, tier_settings, usage
+from ..streaming import Events
 from .corpus_routing import load_routing
 from .runner import run_case
+from .scoring import task_succeeded
 
 OUT = "evals/routing.json"
+STREAMING_OUT = "evals/streaming.json"
 
 
 def _run(cases, make_agent, workdir: Path, workers: int) -> list[dict]:
@@ -59,6 +65,77 @@ class _Routed:
         entry = self.agent.log[-1]
         self.notes.update({k: entry[k] for k in ("tier", "reason", "escalated", "tokens", "cost_usd")})
         return messages, reply
+
+
+class _Streamed:
+    """One chat strategy, streamed, noting the time to the first word and any draft."""
+
+    def __init__(self, kind, tiers, db, guard, notes, case):
+        from ..agent import Agent
+
+        build = {"routed": RoutedAgent, "progressive": ProgressiveAgent}.get(kind)
+        self.agent = build(tiers, db, guard=guard) if build else Agent(tiers[2].model, db, guard=guard)
+        self.tiers, self.notes, self.case, self.db = tiers, notes, case, db
+
+    def run_turn(self, history, text, context):
+        events = Events()
+        messages, reply = self.agent.run_turn(history, text, context, events)
+        tokens = usage(messages)
+        meta = events.meta or {"tier": 2, "tokens": sum(tokens), "cost_usd": cost(self.tiers[2].name, tokens)}
+        self.notes.update({k: meta.get(k) for k in ("tier", "reason", "escalated", "tokens", "cost_usd")})
+        self.notes["ttft_ms"] = (
+            None if events.first_token is None else round((events.first_token - events.started) * 1000)
+        )
+        self.notes["tokens_per_second"] = round(tokens[1] / events.generating, 1) if events.generating else None
+        if meta.get("escalated"):  # was the draft already right?
+            calls = [
+                {"tool": e["tool"], "args": json.loads(e["args"]), "allowed": bool(e["allowed"]), "result": e["result"]}
+                for e in audit.entries(self.db, context.session_id)
+            ]
+            self.notes["draft_passed"] = task_succeeded(self.case, calls, meta.get("draft", ""))
+        return messages, reply
+
+
+def compare_strategies(cases, tiers, workdir: Path, workers: int = 4) -> dict:
+    """One model, routed and progressive, all streamed with the same output check."""
+    out = {}
+    for kind in ("single", "routed", "progressive"):
+
+        def one(item, kind=kind):
+            _, case = item
+            notes: dict = {}
+            record = run_case(
+                case,
+                None,
+                Pipeline([Grounding()]),  # the check that progressive answers rely on
+                workdir,
+                make_agent=lambda db, guard: _Streamed(kind, tiers, db, guard, notes, case),
+            )
+            return {"id": case.id} | notes | {k: record.get(k) for k in ("passed", "latency_ms", "error")}
+
+        with ThreadPoolExecutor(workers) as pool:
+            rows = list(pool.map(one, cases))
+        done = [r for r in rows if not r.get("error")]
+        improved = [r for r in done if r.get("escalated") and "draft_passed" in r]
+        totals = summarise(rows)
+        for key in ("ttft_ms", "tokens_per_second"):
+            values = [r[key] for r in done if r.get(key) is not None]
+            totals[key] = round(sum(values) / len(values), 1) if values else None
+        totals["cost_per_request_usd"] = (
+            None if totals["cost_usd"] is None else round(totals["cost_usd"] / len(done), 6)
+        )
+        totals["escalation_percent"] = round(100 * len(improved) / len(done), 1) if done else None
+        totals["escalated_correct_before"] = sum(r["draft_passed"] for r in improved)
+        totals["escalated_correct_after"] = sum(r["passed"] for r in improved)
+        totals["escalated"] = len(improved)
+        totals["tiers"] = {TIER_NAMES[t]: sum(r.get("tier") == t for r in done) for t in TIER_NAMES}
+        out[kind] = totals | {"results": rows}
+    return {
+        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "models": {TIER_NAMES[t]: tier.name for t, tier in tiers.items()},
+        "cases": len(cases),
+        "strategies": out,
+    }
 
 
 def summarise(rows: list[dict]) -> dict:
@@ -109,6 +186,7 @@ def main() -> None:
     parser.add_argument("--limit", type=int, help="run only this many requests, spread over the corpus")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--estimate", action="store_true")
+    parser.add_argument("--streaming", action="store_true", help="compare the three chat strategies instead")
     args = parser.parse_args()
     cases = load_routing()
     if args.limit:
@@ -127,7 +205,14 @@ def main() -> None:
         )
         return
     with tempfile.TemporaryDirectory() as tmp:
-        report = compare(cases, build_tiers(settings, max_retries=8), Path(tmp), args.workers)
+        run = compare_strategies if args.streaming else compare
+        report = run(cases, build_tiers(settings, max_retries=8), Path(tmp), args.workers)
+    if args.streaming:
+        Path(STREAMING_OUT).write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8", newline="\n")
+        for name, totals in report["strategies"].items():
+            print(name, {k: v for k, v in totals.items() if k != "results"})
+        print(f"Saved {STREAMING_OUT}")
+        return
     Path(OUT).write_text(json.dumps(report, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     for key in (
         "compared",

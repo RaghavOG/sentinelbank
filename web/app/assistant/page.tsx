@@ -11,10 +11,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { api, type AccountView, type ChatReply, type Held, type ToolCall } from "@/lib/api";
+import { api, stream, type AccountView, type ChatReply, type Held, type ToolCall } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-type Message = { role: "you" | "agent" | "error"; text: string; calls?: ToolCall[] };
+type Message = { role: "you" | "agent" | "error"; text: string; calls?: ToolCall[]; note?: string };
+// The reply while it is still arriving. `old` is a first draft being improved.
+type Draft = { status: string; text: string; old: string };
 
 const MAX_WORDS = 500; // the API enforces the same limit
 const countWords = (text: string) => text.split(/\s+/).filter(Boolean).length;
@@ -76,6 +78,10 @@ export default function Assistant() {
   const [epoch, setEpoch] = useState(0); // bumped by reset to open a fresh session
   const end = useRef<HTMLDivElement>(null);
   const [live, setLive] = useState<ToolCall[]>([]); // steps of the turn still running
+  const [incoming, setIncoming] = useState<Draft | null>(null);
+  const abort = useRef<AbortController | null>(null);
+
+  useEffect(() => () => abort.current?.abort(), []); // leaving the page stops the reply
 
   useEffect(() => {
     setDraft(new URLSearchParams(window.location.search).get("ask") ?? "");
@@ -104,7 +110,7 @@ export default function Assistant() {
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
-  }, [messages, busy, held]);
+  }, [messages, busy, held, incoming]);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -118,18 +124,58 @@ export default function Assistant() {
     }
   }
 
+  function show(reply: ChatReply, note?: string) {
+    setMessages((m) => [...m, { role: "agent", text: reply.reply, calls: reply.calls, note }]);
+    setHeld(reply.pending);
+  }
+
+  // A chat message: words and steps arrive as they happen, and the checked reply replaces them at the end.
+  function streamChat(body: object) {
+    void run(async () => {
+      const controller = (abort.current = new AbortController());
+      let draft: Draft = { status: "Sending…", text: "", old: "" };
+      let refined = false;
+      let done = false;
+      const update = (change: Partial<Draft>) => setIncoming((draft = { ...draft, ...change }));
+      setLive([]);
+      update({});
+      try {
+        await stream(
+          "/chat/stream",
+          body,
+          (event) => {
+            if (event.type === "status") update({ status: event.text });
+            else if (event.type === "token")
+              update({ status: "Preparing your response…", text: draft.text + event.text, old: "" });
+            else if (event.type === "reset") update({ text: "" });
+            else if (event.type === "revise") {
+              refined = true;
+              update({ old: draft.text, text: "" });
+            } else if (event.type === "steps") setLive(event.calls);
+            else {
+              done = true;
+              show(event, refined ? "Improved after a second look" : undefined);
+              setIncoming(null);
+            }
+          },
+          controller.signal,
+        );
+        if (!done) throw new Error("The reply was cut off. Check your account before trying again.");
+      } catch (e) {
+        if (!controller.signal.aborted) throw e;
+        setNotice("Stopped.");
+      } finally {
+        setIncoming(null);
+        setView(await api<AccountView>(`/sessions/${session}`));
+      }
+    });
+  }
+
+  // Approving runs one held action with no model, so there is nothing to stream.
   function deliver(path: string, body: object) {
-    const since = messages.flatMap((m) => m.calls ?? []).length;
     void run(async () => {
       setLive([]);
-      const poll = setInterval(() => {
-        api<ToolCall[]>(`/sessions/${session}/activity?since=${since}`)
-          .then(setLive)
-          .catch(() => {});
-      }, 700);
-      const { reply, calls, pending } = await api<ChatReply>(path, body).finally(() => clearInterval(poll));
-      setMessages((m) => [...m, { role: "agent", text: reply, calls }]);
-      setHeld(pending);
+      show(await api<ChatReply>(path, body));
       setView(await api<AccountView>(`/sessions/${session}`));
     });
   }
@@ -139,7 +185,7 @@ export default function Assistant() {
     setDraft("");
     setHeld(null);
     setMessages((m) => [...m, { role: "you", text }]);
-    deliver("/chat", { session_id: session, message: text });
+    streamChat({ session_id: session, message: text });
   }
 
   function answer(accept: boolean) {
@@ -227,6 +273,7 @@ export default function Assistant() {
                 )}
               >
                 {m.calls && m.calls.length > 0 && <Steps calls={m.calls} />}
+                {m.note && <p className="mb-1 text-xs text-muted-foreground">{m.note}</p>}
                 {m.role === "agent" ? <Reply text={statementOf(m.calls) ? withoutList(m.text) : m.text} /> : m.text}
                 {session && statementOf(m.calls) && (
                   <Statement
@@ -280,16 +327,36 @@ export default function Assistant() {
             </motion.div>
           ))}
           {busy && live.length > 0 && <Steps calls={live} live />}
+          {incoming && (incoming.text || incoming.old) && (
+            <div className="flex justify-start">
+              <div
+                className={cn(
+                  "max-w-[85%] rounded-2xl rounded-bl-sm border bg-muted/60 px-4 py-2.5 text-sm transition-opacity",
+                  !incoming.text && "opacity-50",
+                )}
+              >
+                <Reply text={incoming.text || incoming.old} />
+              </div>
+            </div>
+          )}
           {busy && (
-            <div className="flex gap-1 px-2 py-3" role="status" aria-label="Working">
-              {[0, 1, 2].map((i) => (
-                <motion.span
-                  key={i}
-                  className="size-2 rounded-full bg-primary"
-                  animate={{ y: [0, -5, 0], opacity: [0.4, 1, 0.4] }}
-                  transition={{ duration: 0.8, repeat: Infinity, delay: i * 0.14 }}
-                />
-              ))}
+            <div className="flex items-center gap-2 px-2 py-2 text-xs text-muted-foreground" role="status">
+              <span className="flex gap-1" aria-hidden>
+                {[0, 1, 2].map((i) => (
+                  <motion.span
+                    key={i}
+                    className="size-1.5 rounded-full bg-primary"
+                    animate={{ opacity: [0.3, 1, 0.3] }}
+                    transition={{ duration: 0.9, repeat: Infinity, delay: i * 0.15 }}
+                  />
+                ))}
+              </span>
+              {incoming?.status ?? "Working…"}
+              {incoming && (
+                <button type="button" className="ml-2 underline" onClick={() => abort.current?.abort()}>
+                  Stop
+                </button>
+              )}
             </div>
           )}
           <div ref={end} />

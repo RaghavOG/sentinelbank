@@ -148,15 +148,17 @@ class RoutedAgent(Agent):
             return "a tool failed"
         return "could not do it" if _WEAK.search(reply) else ""
 
-    def run_turn(self, history, text: str, context: SessionContext):
+    def run_turn(self, history, text: str, context: SessionContext, events=None):
         start = time.perf_counter()
+        if events:
+            events.status("Understanding your question…")
         tier, reason, tokens = classify(self.tiers[1].model, text)
         spent = cost(self.tiers[1].name, tokens)
         total = list(tokens)
         seen = len(audit.entries(self.db_path, context.session_id))
         escalated = ""
         while True:
-            messages, reply = self.agents[tier].run_turn(history, text, context)
+            messages, reply = self.agents[tier].run_turn(history, text, context, events)
             used = usage(messages)
             total = [total[0] + used[0], total[1] + used[1]]
             extra = cost(self.tiers[tier].name, used)
@@ -168,8 +170,11 @@ class RoutedAgent(Agent):
             if escalated or tier == 3 or not why or not safe:
                 break
             escalated, tier, seen = why, tier + 1, seen + len(calls)
+            if events:
+                events.emit({"type": "revise"})
+                events.status("Thinking deeper…")
         self.log.append(
-            {
+            entry := {
                 "query": mask(text)[:120],
                 "tier": tier,
                 "model": self.tiers[tier].name,
@@ -181,4 +186,6 @@ class RoutedAgent(Agent):
                 "session_id": context.session_id,
             }
         )
+        if events:
+            events.meta = entry
         return messages, reply

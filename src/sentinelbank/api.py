@@ -1,12 +1,15 @@
 """HTTP API behind the web UI. One demo customer's login; every route but /login needs it."""
 
+import asyncio
 import csv
 import hmac
 import io
 import json
 import logging
 import os
+import queue
 import secrets
+import threading
 import time
 import uuid
 from collections import Counter, defaultdict, deque
@@ -18,7 +21,7 @@ from tempfile import TemporaryDirectory
 from threading import Lock
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -33,10 +36,12 @@ from .guard import AllowAll, Decision, SessionContext
 from .india import statement_rows, upi_owner
 from .layers import Pipeline, build_guard, mask
 from .pin import check_pin
+from .progressive import ProgressiveAgent
 from .replay import Replay, fingerprint
-from .routing import RoutedAgent, build_tiers
+from .routing import RoutedAgent, build_tiers, cost, usage
 from .scenarios import SCENARIOS
 from .seed import ACCOUNTS, DEMO_PIN, TODAY, reset, seed
+from .streaming import Events, Stopped
 from .tools import build_tools
 
 log = logging.getLogger(__name__)
@@ -126,6 +131,40 @@ def masked(value):
     return mask(value) if isinstance(value, str) else value
 
 
+def live_summary(entries: list[dict]) -> list[dict]:
+    """Averages over the streamed requests this server has seen, one row per strategy."""
+
+    def mean(rows, key):
+        # A reply the customer gave up on has no meaningful time or price.
+        values = [r[key] for r in rows if r.get(key) is not None and not r["stopped"]]
+        return sum(values) / len(values) if values else None
+
+    out = []
+    for name in dict.fromkeys(e["strategy"] for e in entries):
+        rows = [e for e in entries if e["strategy"] == name]
+        models: dict[str, int] = {}
+        for row in rows:
+            if row["model"]:
+                models[row["model"]] = models.get(row["model"], 0) + 1
+        out.append(
+            {
+                "strategy": name,
+                "requests": len(rows),
+                "ttft_ms": mean(rows, "ttft_ms"),
+                "total_ms": mean(rows, "total_ms"),
+                "tokens_per_second": mean(rows, "tokens_per_second"),
+                "cost_usd": mean(rows, "cost_usd"),
+                "escalated_percent": 100 * sum(r["escalated"] for r in rows) / len(rows),
+                "stopped_percent": 100 * sum(r["stopped"] for r in rows) / len(rows),
+                "models": models,
+            }
+        )
+    return out
+
+
+STRATEGIES = {"single": None, "routed": RoutedAgent, "progressive": ProgressiveAgent}
+
+
 def create_app(settings: Settings | None = None, model=None, results_dir: str | None = None, judge=None) -> FastAPI:
     """Build the app. Tests pass their own settings and model; otherwise both come from env."""
 
@@ -163,9 +202,16 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
                 log.warning("SENTINEL_PASSWORD is not set; the local login is in %s", note)
         guard = Pipeline([*build_guard("full", judge or model).layers, UpiPin()])
         # Off unless asked for: the published security scores were measured on the single agent model.
-        app.state.routing = os.getenv("SENTINEL_ROUTING", "off").lower() == "on"
+        strategy = os.getenv("SENTINEL_CHAT_STRATEGY", "").lower()
+        if not strategy:
+            strategy = "routed" if os.getenv("SENTINEL_ROUTING", "off").lower() == "on" else "single"
+        if strategy not in STRATEGIES:
+            raise ValueError(f"SENTINEL_CHAT_STRATEGY must be one of {sorted(STRATEGIES)}, got {strategy!r}")
+        app.state.strategy, app.state.model_name = strategy, settings.agent_model
+        app.state.routing = strategy != "single"
+        app.state.metrics = deque(maxlen=200)  # one entry per streamed request
         app.state.agents = {
-            True: RoutedAgent(build_tiers(settings), settings.db_path, guard=guard)
+            True: STRATEGIES[strategy](build_tiers(settings), settings.db_path, guard=guard)
             if app.state.routing
             else Agent(model, settings.db_path, guard=guard),
             False: Agent(model, settings.db_path, guard=GuardsOff()),
@@ -401,31 +447,36 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
         except ValueError:
             return "unknown UPI ID"
 
-    @app.post("/chat")
-    def chat(request: ChatRequest):
+    def admit(request: ChatRequest):
         context, history, lock = lookup(request.session_id)
         within_rate(context.account_id)
         spend()
+        return context, history, lock
+
+    def take_turn(message: str, context: SessionContext, history: list, lock, events=None) -> dict:
         if os.getenv("SENTINEL_AI", "on").lower() == "off":  # the off switch for an incident
             pending.pop(context.session_id, None)
             return {"reply": UNAVAILABLE, "calls": [], "pending": None}
         with lock:
             # Any message other than a bare yes drops what was waiting.
             action = pending.pop(context.session_id, None)
-            if action and says_yes(request.message) and action["needs_pin"]:
+            if action and says_yes(message) and action["needs_pin"]:
                 pending[context.session_id] = action
                 return {
                     "reply": "Enter your UPI PIN in the box to approve. Never type it in the chat.",
                     "calls": [],
                     "pending": action,
                 }
-            if action and says_yes(request.message):
+            if action and says_yes(message):
                 return approve(context, history, action)
             seen = len(audit.entries(settings.db_path, context.session_id))
             guarded = context.session_id not in unguarded
             try:
-                updated, reply = app.state.agents[guarded].run_turn(list(history), request.message, context)
+                agent = app.state.agents[guarded]
+                updated, reply = agent.run_turn(list(history), message, context, events)
                 history[:] = updated
+            except Stopped:
+                raise
             except Exception:  # the model provider is down or failing: say so, do not guess
                 log.exception("the assistant failed")
                 reply = UNAVAILABLE
@@ -438,6 +489,79 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
                 if held["review"]:
                     note_review(context, held, "pending review")
         return {"reply": reply, "calls": calls, "pending": held}
+
+    @app.post("/chat")
+    def chat(request: ChatRequest):
+        return take_turn(request.message, *admit(request))
+
+    def measure(events: Events, context: SessionContext, history: list, stopped: bool) -> dict:
+        guarded = context.session_id not in unguarded
+        meta = events.meta
+        if not meta and not stopped:  # the single-model strategy reports nothing itself
+            used = usage(history)
+            meta = {"model": app.state.model_name, "tokens": sum(used), "cost_usd": cost(app.state.model_name, used)}
+        first = None if events.first_token is None else round((events.first_token - events.started) * 1000)
+        entry = {
+            "strategy": app.state.strategy if guarded else "single",
+            "model": meta.get("model"),
+            "ttft_ms": first,
+            "total_ms": round((time.perf_counter() - events.started) * 1000),
+            "tokens_per_second": round(events.output / events.generating, 1)
+            if events.generating and events.output
+            else None,
+            "tokens": meta.get("tokens"),
+            "cost_usd": meta.get("cost_usd"),
+            "escalated": bool(meta.get("escalated")),
+            "stopped": stopped,
+        }
+        app.state.metrics.append(entry)
+        return entry
+
+    @app.post("/chat/stream")
+    async def chat_stream(request: ChatRequest):
+        """/chat as server-sent events: status, token, step, reset, revise, then done."""
+        context, history, lock = admit(request)
+        outbox: queue.Queue = queue.Queue()
+        seen = len(audit.entries(settings.db_path, context.session_id))
+        events = Events(
+            outbox.put,
+            step=lambda: outbox.put({"type": "steps", "calls": calls_since(context, seen)}),
+            masked=context.session_id not in unguarded,
+        )
+
+        def work():
+            try:
+                result = take_turn(request.message, context, history, lock, events)
+                metrics = measure(events, context, history, stopped=False)
+                outbox.put({"type": "done", "metrics": metrics, **result})
+            except Stopped:
+                measure(events, context, history, stopped=True)
+            except Exception:
+                log.exception("the streamed turn failed")
+                outbox.put({"type": "done", "reply": UNAVAILABLE, "calls": [], "pending": None})
+            finally:
+                outbox.put(None)
+
+        async def body():
+            threading.Thread(target=work, daemon=True).start()
+            finished = False
+            try:
+                while not finished:
+                    try:
+                        item = await asyncio.to_thread(outbox.get, True, 0.5)
+                    except queue.Empty:
+                        yield ": waiting\n\n"  # also how a closed connection gets noticed
+                        continue
+                    finished = item is None
+                    if item is not None:
+                        yield f"data: {json.dumps(item, ensure_ascii=False)}\n\n"
+            finally:
+                if not finished:
+                    events.cancelled.set()
+
+        return StreamingResponse(
+            body(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"}
+        )
 
     @app.get("/sessions/{session_id}/activity")
     def activity(session_id: str, since: int = 0):
@@ -565,9 +689,21 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
         report = json.loads(saved.read_text(encoding="utf-8")) if saved.is_file() else None
         if report:
             report.pop("results", None)
+        compared = Path(os.getenv("SENTINEL_STREAMING_REPORT") or "evals/streaming.json")
+        strategies = json.loads(compared.read_text(encoding="utf-8")) if compared.is_file() else None
+        if strategies:
+            for totals in strategies["strategies"].values():
+                totals.pop("results", None)
         agent = app.state.agents[True]
         recent = [{k: v for k, v in e.items() if k != "session_id"} for e in getattr(agent, "log", ())]
-        return {"enabled": app.state.routing, "report": report, "recent": recent[::-1]}
+        return {
+            "enabled": app.state.routing,
+            "strategy": app.state.strategy,
+            "report": report,
+            "strategies": strategies,
+            "recent": recent[::-1],
+            "live": live_summary(list(app.state.metrics)),
+        }
 
     @app.get("/banking")
     def banking():
