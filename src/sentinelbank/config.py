@@ -12,9 +12,15 @@ BASE_URLS = {
 DEFAULT_MODELS = {"openai": "gpt-4o-mini", "openrouter": "openai/gpt-4o-mini", "groq": "qwen/qwen3.8-27b"}
 # The intent judge is set apart from the agent. gpt-4o-mini refused plain requests too often.
 JUDGE_MODELS = {"openai": "gpt-4.1-mini", "openrouter": "openai/gpt-4.1-mini", "groq": "openai/gpt-oss-120b"}
-BOOTSTRAP_NAMES = ("STASHKEY_URL", "STASHKEY_TOKEN", "STASHKEY_ENV",
-                   # Allowed locally only until they are in the vault (the access token is read-only).
-                   "LANGSMITH_API_KEY", "LANGSMITH_PROJECT", "SENTINEL_TRACING")
+BOOTSTRAP_NAMES = (
+    "STASHKEY_URL",
+    "STASHKEY_TOKEN",
+    "STASHKEY_ENV",
+    # Allowed locally only until they are in the vault (the access token is read-only).
+    "LANGSMITH_API_KEY",
+    "LANGSMITH_PROJECT",
+    "SENTINEL_TRACING",
+)
 KEY_NAMES = {"openai": "OPENAI_API_KEY", "openrouter": "OPENROUTER_API_KEY", "groq": "GROQ_API_KEY"}
 
 

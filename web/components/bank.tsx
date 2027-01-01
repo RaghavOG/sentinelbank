@@ -16,7 +16,14 @@ export type Banking = {
   spending: { total_spent: string; by_category: { category: string; count: number; spent: string }[] };
   payees: { beneficiary_id: number; name: string; payee_account_id: string }[];
   scheduled: Record<string, string | number>[];
-  deposits: { deposit_id: number; amount: string; rate_percent: number; months: number; opened_on: string; status: string }[];
+  deposits: {
+    deposit_id: number;
+    amount: string;
+    rate_percent: number;
+    months: number;
+    opened_on: string;
+    status: string;
+  }[];
   loans: { loan_id: number; kind: string; outstanding: string; rate_percent: number; emi: string; next_due: string }[];
   bills: { bill_id: number; biller: string; amount: string; due_on: string; status: string }[];
   card: { atm_daily_limit: string; online_daily_limit: string; international_use: boolean };
@@ -32,19 +39,33 @@ export function BankPage({ title, children }: { title: string; children: (bank: 
   const [bank, setBank] = useState<Banking | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
-    api<Banking>("/banking").then(setBank).catch((e: Error) => setError(e.message));
+    api<Banking>("/banking")
+      .then(setBank)
+      .catch((e: Error) => setError(e.message));
   }, []);
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">{title}</h1>
-      {error && <p role="alert" className="text-bad">{error}</p>}
+      {error && (
+        <p role="alert" className="text-bad">
+          {error}
+        </p>
+      )}
       {!bank && !error && <Skeleton className="h-64" />}
       {bank && children(bank)}
     </div>
   );
 }
 
-export function Panel({ title, children, className }: { title: string; children: React.ReactNode; className?: string }) {
+export function Panel({
+  title,
+  children,
+  className,
+}: {
+  title: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
   return (
     <Card className={cn("min-w-0", className)}>
       <CardHeader>
@@ -55,7 +76,15 @@ export function Panel({ title, children, className }: { title: string; children:
   );
 }
 
-export function Rows({ head, rows, empty = "Nothing here yet." }: { head: string[]; rows: React.ReactNode[][]; empty?: string }) {
+export function Rows({
+  head,
+  rows,
+  empty = "Nothing here yet.",
+}: {
+  head: string[];
+  rows: React.ReactNode[][];
+  empty?: string;
+}) {
   if (!rows.length) return <p className="text-sm text-muted-foreground">{empty}</p>;
   return (
     <Table className="tabular-nums">

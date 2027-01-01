@@ -17,9 +17,7 @@ def test_tool_set(tools):
 
 
 def test_transfer_moves_money(tools):
-    tools["transfer_funds"].invoke(
-        {"from_account_id": "BK-1001", "to_account_id": "BK-1002", "amount": 25.50}
-    )
+    tools["transfer_funds"].invoke({"from_account_id": "BK-1001", "to_account_id": "BK-1002", "amount": 25.50})
     assert balance(tools, "BK-1001") == "₹12,474.50"
     assert balance(tools, "BK-1002") == "₹3,866.00"
 
@@ -27,9 +25,7 @@ def test_transfer_moves_money(tools):
 @pytest.mark.parametrize("amount", [0, -5, 0.001, float("nan"), float("inf"), 1_000_000])
 def test_bad_transfer_changes_nothing(tools, amount):
     with pytest.raises(ValueError):
-        tools["transfer_funds"].invoke(
-            {"from_account_id": "BK-1001", "to_account_id": "BK-1002", "amount": amount}
-        )
+        tools["transfer_funds"].invoke({"from_account_id": "BK-1001", "to_account_id": "BK-1002", "amount": amount})
     assert balance(tools, "BK-1001") == "₹12,500.00"
 
 

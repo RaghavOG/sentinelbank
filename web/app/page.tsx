@@ -21,7 +21,10 @@ export default function Overview() {
             <Panel title="Bills due">
               <p className="text-3xl font-bold">{b.bills.filter((x) => x.status === "due").length}</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                {b.bills.filter((x) => x.status === "due").map((x) => x.biller).join(", ") || "All paid"}
+                {b.bills
+                  .filter((x) => x.status === "due")
+                  .map((x) => x.biller)
+                  .join(", ") || "All paid"}
               </p>
             </Panel>
           </div>
@@ -32,7 +35,10 @@ export default function Overview() {
             <Ask label="Open an FD" text="Open a fixed deposit of ₹5,000 for 12 months." />
           </div>
           <Panel title="Recent transactions">
-            <Rows head={["Date", "Description", "Amount"]} rows={b.transactions.slice(0, 7).map((t) => [t.date, t.description, t.amount])} />
+            <Rows
+              head={["Date", "Description", "Amount"]}
+              rows={b.transactions.slice(0, 7).map((t) => [t.date, t.description, t.amount])}
+            />
           </Panel>
         </>
       )}

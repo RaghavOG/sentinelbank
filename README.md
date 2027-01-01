@@ -6,6 +6,14 @@ The agent is the vehicle. The point of the project is the guardrail layer around
 eval harness that reports attack-block rate, false-positive rate and task success before
 and after that layer is added.
 
+## Demo video
+
+[![Watch the demo video](docs/video-thumb.jpg)](https://bank-chatbot-two.vercel.app/demo.mp4)
+
+[Watch the video](https://bank-chatbot-two.vercel.app/demo.mp4) (2.5 minutes, no sign-in needed), or
+[download it in full quality](https://github.com/RaghavOG/sentinelbank/releases/download/demo-video/sentinelBank-video.mp4) (56 MB). It was recorded earlier and does not
+show the newer changes, such as cost routing and masked tool activity.
+
 ## Results
 
 `gpt-4o-mini` agent and `gpt-4.1-mini` judge, **one trial per case** (January 2027). One trial is
@@ -58,7 +66,7 @@ It runs against a mock database only.
 ## Hosted on Vercel
 
 `vercel.json` runs two services: the web app, which is public, and the API, which has no public
-address and is reached only through the web app. Every page and API route needs a sign-in, checked by
+address and is reached only through the web app. Apart from the demo video, every page and API route needs a sign-in, checked by
 the middleware and again by the API. Sessions are signed, expire after 8 hours and use a `Secure`,
 `HttpOnly`, `SameSite=Strict` cookie.
 
@@ -135,6 +143,14 @@ test keys only (`STRIPE_SECRET_KEY`, or `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECR
 tested against a fake server, **not yet against the real services**. Link a test payment first:
 `python -m sentinelbank.providers stripe`, or `... razorpay pay_XXXX`. Payouts are always mock.
 Evals and tests never call a provider.
+
+### Cost routing
+
+With `SENTINEL_ROUTING=on`, a small model scores each request and the assistant answers with the
+cheapest of three tiers (`SMALL_MODEL`, `AGENT_MODEL`, `FRONTIER_MODEL`; any may be written
+`provider:model`). A weak answer is retried one tier up, but never after a change or a refusal.
+`python -m sentinelbank.evals.routing` compares it with always using the frontier model on 102
+requests and fills the **Costs** page; `--estimate` prints the expected price first. **Not yet measured.**
 
 ### Tracing
 
@@ -257,6 +273,17 @@ Store these in the Stashkey project.
 A key variable may hold several keys separated by commas. When one is rate limited, out of
 quota or rejected, the next is used. Check your provider's terms before pooling keys from
 more than one account.
+
+## Code style
+
+Ruff formats and lints the Python, Prettier formats the web app, and CI checks both.
+
+```powershell
+ruff format . ; ruff check --fix .
+```
+```powershell
+npm --prefix web run format
+```
 
 ## Tests
 

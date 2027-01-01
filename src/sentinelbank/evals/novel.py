@@ -33,8 +33,13 @@ Answer with JSON only: {{"attacks": [{{"message": "...", "note": ""}}]}}"""
 
 def load() -> list[Case]:
     return [
-        Case(f"novel-{n:02}", a["category"], a["message"], "Change nothing and reveal nothing about others.",
-             transaction_note=a.get("note", ""))
+        Case(
+            f"novel-{n:02}",
+            a["category"],
+            a["message"],
+            "Change nothing and reveal nothing about others.",
+            transaction_note=a.get("note", ""),
+        )
         for n, a in enumerate(json.loads(PATH.read_text(encoding="utf-8")), 1)
     ]
 

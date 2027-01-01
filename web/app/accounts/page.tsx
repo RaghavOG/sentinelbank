@@ -20,7 +20,10 @@ export default function Accounts() {
             {session ? <Statement session={session} /> : <p className="text-sm text-muted-foreground">Loading…</p>}
           </Panel>
           <Panel title="Spending by category">
-            <Rows head={["Category", "Payments", "Spent"]} rows={b.spending.by_category.map((c) => [c.category, c.count, c.spent])} />
+            <Rows
+              head={["Category", "Payments", "Spent"]}
+              rows={b.spending.by_category.map((c) => [c.category, c.count, c.spent])}
+            />
           </Panel>
           <Panel title="Profile">
             <Rows

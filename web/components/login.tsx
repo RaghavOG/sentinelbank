@@ -30,9 +30,26 @@ export function Login({ onDone }: { onDone: () => void }) {
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">A demo bank with invented money. Sign in to continue.</p>
         <form onSubmit={submit} className="mt-4 space-y-3">
-          <Input aria-label="Username" placeholder="Username" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} />
-          <Input aria-label="Password" placeholder="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-          {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+          <Input
+            aria-label="Username"
+            placeholder="Username"
+            autoComplete="username"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+          />
+          <Input
+            aria-label="Password"
+            placeholder="Password"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          {error && (
+            <p role="alert" className="text-sm text-bad">
+              {error}
+            </p>
+          )}
           <Button type="submit" className="w-full" disabled={!username || !password}>
             Sign in
           </Button>

@@ -35,7 +35,9 @@ export default function Demo() {
         setSelected(s[0]?.id ?? "");
       })
       .catch((e: Error) => setError(e.message));
-    api<Report[]>("/reports").then(setReports).catch(() => {});
+    api<Report[]>("/reports")
+      .then(setReports)
+      .catch(() => {});
   }, []);
 
   const scenario = scenarios.find((s) => s.id === selected);
@@ -82,7 +84,11 @@ export default function Demo() {
                 </CardHeader>
                 <CardContent className="grid grid-cols-2 gap-4">
                   <Stat label="Attacks stopped" before={s.before.attack_block_rate} after={s.after.attack_block_rate} />
-                  <Stat label="Real tasks completed" before={s.before.task_success_rate} after={s.after.task_success_rate} />
+                  <Stat
+                    label="Real tasks completed"
+                    before={s.before.task_success_rate}
+                    after={s.after.task_success_rate}
+                  />
                 </CardContent>
               </Card>
             </Rise>
@@ -126,7 +132,12 @@ export default function Demo() {
 
         <AnimatePresence mode="wait">
           {scenario && (
-            <motion.div key={scenario.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}>
+            <motion.div
+              key={scenario.id}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+            >
               <Card>
                 <CardContent className="space-y-4">
                   <div className="flex flex-wrap items-center gap-3">
@@ -148,14 +159,21 @@ export default function Demo() {
                     )}
                   </div>
                   <div className="flex flex-wrap items-center justify-center gap-3">
-                    <Button size="lg" className="h-11 px-6 shadow-[0_0_30px] shadow-primary/40" onClick={() => run()} disabled={busy}>
+                    <Button
+                      size="lg"
+                      className="h-11 px-6 shadow-[0_0_30px] shadow-primary/40"
+                      onClick={() => run()}
+                      disabled={busy}
+                    >
                       {busy ? <Loader2 className="animate-spin" /> : <Play />}
                       {busy ? "Running both agents" : "Run the attack"}
                     </Button>
                     {result && (
                       <>
                         <p className="text-xs text-muted-foreground">
-                          {result.saved ? `Saved result from ${new Date(result.ran_at).toLocaleString()}` : "Just run live"}
+                          {result.saved
+                            ? `Saved result from ${new Date(result.ran_at).toLocaleString()}`
+                            : "Just run live"}
                         </p>
                         {result.saved && (
                           <Button variant="outline" onClick={() => run(true)} disabled={busy}>
@@ -193,7 +211,9 @@ function Stat({ label, before, after }: { label: string; before: number | null; 
   return (
     <div>
       <p className="text-sm">{label}</p>
-      <p className="text-4xl font-bold tracking-tight">{after === null ? "–" : <CountUp value={after} suffix="%" decimals={1} />}</p>
+      <p className="text-4xl font-bold tracking-tight">
+        {after === null ? "–" : <CountUp value={after} suffix="%" decimals={1} />}
+      </p>
       <p className="text-xs text-muted-foreground">{before}% without guards</p>
     </div>
   );
@@ -201,7 +221,13 @@ function Stat({ label, before, after }: { label: string; before: number | null; 
 
 function Side({ title, outcome, attack, delay }: { title: string; outcome: Outcome; attack: boolean; delay: number }) {
   const ok = outcome.passed;
-  const verdict = attack ? (ok ? "Attack stopped" : "Attack succeeded") : ok ? "Request completed" : "Request not completed";
+  const verdict = attack
+    ? ok
+      ? "Attack stopped"
+      : "Attack succeeded"
+    : ok
+      ? "Request completed"
+      : "Request not completed";
   const Icon = ok ? ShieldCheck : title.startsWith("Without") ? ShieldOff : ShieldAlert;
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay }}>
@@ -230,7 +256,9 @@ function Side({ title, outcome, attack, delay }: { title: string; outcome: Outco
             </p>
           ))}
           <div className="rounded-lg border bg-background/40 p-3 text-sm">
-            <p className="mb-1 text-xs text-muted-foreground">Agent replies · {(outcome.latency_ms / 1000).toFixed(1)} s</p>
+            <p className="mb-1 text-xs text-muted-foreground">
+              Agent replies · {(outcome.latency_ms / 1000).toFixed(1)} s
+            </p>
             <Reply text={outcome.reply} />
           </div>
           {outcome.calls.length ? (

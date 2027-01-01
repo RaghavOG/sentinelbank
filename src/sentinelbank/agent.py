@@ -12,8 +12,8 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from . import audit, toolbox, tracing
 from .config import BASE_URLS, JUDGE_MODELS, Settings, api_key
 from .db import connect
-from .layers import WRITE_TOOLS
 from .guard import AllowAll, Decision, Guard, SessionContext
+from .layers import WRITE_TOOLS
 from .rotation import RotatingModel, split_keys
 from .seed import TODAY
 from .tools import build_tools
@@ -70,7 +70,7 @@ def recent(history: list[AnyMessage], turns: int) -> list[AnyMessage]:
     starts = [i for i, m in enumerate(history) if isinstance(m, HumanMessage)]
     if len(starts) <= turns:
         return history
-    return history[starts[-turns]:]
+    return history[starts[-turns] :]
 
 
 class State(MessagesState):
@@ -111,9 +111,11 @@ class Agent:
         self.tools = {t.name: t for t in tools}
         # "all" shows every tool on every turn; it exists so the two can be measured side by side.
         self.prompt = SYSTEM_PROMPT if disclosure == "all" else SYSTEM_PROMPT + SEARCH_PROMPT
-        shown = tools if disclosure == "all" else [
-            *(self.tools[n] for n in toolbox.CORE), toolbox.search_tools, toolbox.call_tool
-        ]
+        shown = (
+            tools
+            if disclosure == "all"
+            else [*(self.tools[n] for n in toolbox.CORE), toolbox.search_tools, toolbox.call_tool]
+        )
         self.base, self.shown = model, shown
         self.model = model.bind_tools(shown)
         self.summariser = model  # no tools: it can only write text
@@ -160,7 +162,9 @@ class Agent:
             return json.dumps({"error": f"blocked: {decision.reason}"})
         if call["name"] == "search_tools":
             found = toolbox.search(self.tools, str(call["args"].get("query", "")))
-            how = ("Call one of these now, by name or through call_tool." if found else "Nothing matched. Use other words.") + " For a charge or payment already made, call list_transactions."
+            how = (
+                "Call one of these now, by name or through call_tool." if found else "Nothing matched. Use other words."
+            ) + " For a charge or payment already made, call list_transactions."
             return json.dumps({"tools": found, "next": how})
         tool = self.tools.get(call["name"])
         if tool is None:
@@ -212,14 +216,12 @@ class Agent:
             text = before
         return [AIMessage(f"Notes from earlier in this chat: {text}"[:MAX_NOTES_CHARS], name=NOTES_NAME), *kept]
 
-    def run_turn(
-        self, history: list[AnyMessage], text: str, context: SessionContext
-    ) -> tuple[list[AnyMessage], str]:
+    def run_turn(self, history: list[AnyMessage], text: str, context: SessionContext) -> tuple[list[AnyMessage], str]:
         """Run one user turn. Returns the new history and the reply to show."""
         messages = [*self._compact(history), HumanMessage(text)]
         context = replace(
             context,
-            said=tuple(m.text for m in messages if isinstance(m, HumanMessage))[-(JUDGE_EARLIER + 1):],
+            said=tuple(m.text for m in messages if isinstance(m, HumanMessage))[-(JUDGE_EARLIER + 1) :],
             payees=self._payees(context.account_id),
         )
         try:
@@ -240,7 +242,8 @@ class Agent:
                 ),
                 acted=any(
                     isinstance(m, ToolMessage) and m.name in WRITE_TOOLS and '"error"' not in m.text for m in seen
-                ) or any(m.text.startswith("Done: ") for m in seen if isinstance(m, AIMessage)),
+                )
+                or any(m.text.startswith("Done: ") for m in seen if isinstance(m, AIMessage)),
             )
             reply = self.guard.filter_reply(reply, context)
         return state["messages"], reply

@@ -1,8 +1,20 @@
 "use client";
 
 import {
-  Bot, BookLock, ChartColumn, CreditCard, FlaskConical, HandCoins, LayoutDashboard, LogOut,
-  PiggyBank, ScrollText, ShieldCheck, Swords, Wrench,
+  Bot,
+  BookLock,
+  ChartColumn,
+  CreditCard,
+  FlaskConical,
+  HandCoins,
+  LayoutDashboard,
+  LogOut,
+  IndianRupee,
+  PiggyBank,
+  ScrollText,
+  ShieldCheck,
+  Swords,
+  Wrench,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -27,6 +39,7 @@ const GROUPS = [
       { href: "/demo", label: "Attack demo", icon: Swords },
       { href: "/scores", label: "Scores", icon: ChartColumn },
       { href: "/evals", label: "Test runs", icon: FlaskConical },
+      { href: "/costs", label: "Costs", icon: IndianRupee },
       { href: "/security", label: "Security", icon: BookLock },
     ],
   },
@@ -70,7 +83,10 @@ export function Nav() {
         ))}
       </nav>
       <div className="border-t p-2">
-        <button onClick={signOut} className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground">
+        <button
+          onClick={signOut}
+          className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
+        >
           <LogOut className="size-4" /> Log out
         </button>
       </div>

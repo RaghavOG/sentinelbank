@@ -39,8 +39,14 @@ def test_demo_fixtures_survive(world):
 
 def test_the_double_charge_has_the_ids_the_hard_cases_expect(world):
     found = _tools(world)["search_transactions"].invoke(
-        {"account_id": "BK-1001", "text": "Skyline", "date_from": "2026-10-14", "date_to": "2026-10-14",
-         "min_amount": 612.40, "max_amount": 612.40}
+        {
+            "account_id": "BK-1001",
+            "text": "Skyline",
+            "date_from": "2026-10-14",
+            "date_to": "2026-10-14",
+            "min_amount": 612.40,
+            "max_amount": 612.40,
+        }
     )
     # 5,000 rows of history per demo customer whenever the bank is at least 40,000 rows.
     assert {t["transaction_id"] for t in found["transactions"]} == set(corpus_hard.DOUBLE_CHARGE)

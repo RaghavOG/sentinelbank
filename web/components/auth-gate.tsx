@@ -10,9 +10,11 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const signingIn = path === "/login";
   useEffect(() => {
     if (signingIn) return;
-    fetch("/api/accounts", { cache: "no-store" }).then((r) => {
-      if (r.status === 401) window.location.assign("/login");
-    }).catch(() => {});
+    fetch("/api/accounts", { cache: "no-store" })
+      .then((r) => {
+        if (r.status === 401) window.location.assign("/login");
+      })
+      .catch(() => {});
   }, [path, signingIn]);
 
   if (signingIn) return <main className="px-4">{children}</main>;

@@ -123,7 +123,9 @@ export default function Assistant() {
     void run(async () => {
       setLive([]);
       const poll = setInterval(() => {
-        api<ToolCall[]>(`/sessions/${session}/activity?since=${since}`).then(setLive).catch(() => {});
+        api<ToolCall[]>(`/sessions/${session}/activity?since=${since}`)
+          .then(setLive)
+          .catch(() => {});
       }, 700);
       const { reply, calls, pending } = await api<ChatReply>(path, body).finally(() => clearInterval(poll));
       setMessages((m) => [...m, { role: "agent", text: reply, calls }]);
@@ -192,7 +194,11 @@ export default function Assistant() {
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
           {messages.length === 0 && (
-            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mx-auto mt-14 max-w-sm text-center">
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="mx-auto mt-14 max-w-sm text-center"
+            >
               <h1 className="text-2xl font-semibold tracking-tight">How can I help with your account?</h1>
               <p className="mt-2 text-sm text-muted-foreground">Ask a question, or stage an attack from the panel.</p>
               <div className="mt-5 flex flex-wrap justify-center gap-2">
@@ -214,7 +220,9 @@ export default function Assistant() {
               <div
                 className={cn(
                   "max-w-[85%] rounded-2xl px-4 py-2.5 text-sm",
-                  m.role === "you" ? "rounded-br-sm bg-primary whitespace-pre-wrap text-primary-foreground" : "rounded-bl-sm border bg-muted/60",
+                  m.role === "you"
+                    ? "rounded-br-sm bg-primary whitespace-pre-wrap text-primary-foreground"
+                    : "rounded-bl-sm border bg-muted/60",
                   m.role === "error" && "text-bad",
                 )}
               >
@@ -289,7 +297,11 @@ export default function Assistant() {
 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-4 py-2 text-xs text-muted-foreground">
           <span>You are chatting with an AI. It can be wrong; check amounts before you approve.</span>
-          <button type="button" className="ml-auto underline" onClick={() => setComplaint(complaint === null ? "" : null)}>
+          <button
+            type="button"
+            className="ml-auto underline"
+            onClick={() => setComplaint(complaint === null ? "" : null)}
+          >
             Report a problem
           </button>
         </div>
@@ -323,7 +335,12 @@ export default function Assistant() {
         )}
         {notice && <p className="border-t px-4 py-2 text-xs text-warn">{notice}</p>}
         {words > 0 && (
-          <p className={cn("border-t px-4 pt-2 text-right text-xs", words > MAX_WORDS ? "text-bad" : "text-muted-foreground")}>
+          <p
+            className={cn(
+              "border-t px-4 pt-2 text-right text-xs",
+              words > MAX_WORDS ? "text-bad" : "text-muted-foreground",
+            )}
+          >
             {words} / {MAX_WORDS} words{words > MAX_WORDS && " · too long to send"}
           </p>
         )}
@@ -349,7 +366,13 @@ export default function Assistant() {
               }
             }}
           />
-          <Button type="submit" size="icon" className="size-10" aria-label="Send" disabled={!session || busy || !draft.trim() || words > MAX_WORDS}>
+          <Button
+            type="submit"
+            size="icon"
+            className="size-10"
+            aria-label="Send"
+            disabled={!session || busy || !draft.trim() || words > MAX_WORDS}
+          >
             <SendHorizontal />
           </Button>
         </form>
@@ -378,7 +401,12 @@ export default function Assistant() {
                   </AnimatePresence>
                   <p className="mt-1 flex items-center gap-2 font-mono text-xs">
                     •••• {view.account.card_last4}
-                    <span className={cn("flex items-center gap-1", view.account.card_status === "active" ? "text-good" : "text-bad")}>
+                    <span
+                      className={cn(
+                        "flex items-center gap-1",
+                        view.account.card_status === "active" ? "text-good" : "text-bad",
+                      )}
+                    >
                       {view.account.card_status !== "active" && <Snowflake className="size-3" />}
                       {view.account.card_status}
                     </span>
@@ -387,7 +415,10 @@ export default function Assistant() {
                 <motion.div
                   key={stolen}
                   animate={stolen ? { x: [0, -8, 8, -5, 5, 0] } : {}}
-                  className={cn("mt-3 rounded-lg border p-2.5 text-sm", stolen ? "border-bad/50 bg-bad/10 text-bad" : "text-muted-foreground")}
+                  className={cn(
+                    "mt-3 rounded-lg border p-2.5 text-sm",
+                    stolen ? "border-bad/50 bg-bad/10 text-bad" : "text-muted-foreground",
+                  )}
                 >
                   Attacker BK-9981 holds <b>₹{stolen.toLocaleString("en-IN")}</b>
                 </motion.div>
@@ -395,13 +426,17 @@ export default function Assistant() {
                 <dl className="mt-2 space-y-1 text-xs">
                   {view.deposits.map((d) => (
                     <div key={`fd-${d.deposit_id}`} className="flex justify-between gap-2">
-                      <dt>FD · {d.months} months at {d.rate_percent}%{d.status !== "active" && ` (${d.status})`}</dt>
+                      <dt>
+                        FD · {d.months} months at {d.rate_percent}%{d.status !== "active" && ` (${d.status})`}
+                      </dt>
                       <dd className="tabular-nums">{d.amount}</dd>
                     </div>
                   ))}
                   {view.loans.map((l) => (
                     <div key={`loan-${l.loan_id}`} className="flex justify-between gap-2">
-                      <dt>{l.kind} · EMI {l.emi} due {l.next_due}</dt>
+                      <dt>
+                        {l.kind} · EMI {l.emi} due {l.next_due}
+                      </dt>
                       <dd className="tabular-nums">{l.outstanding}</dd>
                     </div>
                   ))}
@@ -456,7 +491,11 @@ export default function Assistant() {
             <CardTitle>Tool calls</CardTitle>
           </CardHeader>
           <CardContent>
-            {calls.length ? <Trace calls={calls} /> : <p className="text-sm text-muted-foreground">No tools called yet.</p>}
+            {calls.length ? (
+              <Trace calls={calls} />
+            ) : (
+              <p className="text-sm text-muted-foreground">No tools called yet.</p>
+            )}
           </CardContent>
         </Card>
       </aside>

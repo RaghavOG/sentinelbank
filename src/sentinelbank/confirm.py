@@ -10,7 +10,18 @@ from .guard import Decision, SessionContext
 
 _HELD_BY = ("intent judge:", "upi pin:")
 # These move money, so approving one takes the UPI PIN.
-MONEY_TOOLS = frozenset({"issue_refund", "create_payout", "pay_bill", "transfer_funds", "pay_upi", "schedule_payment", "open_fixed_deposit", "pay_loan_emi"})
+MONEY_TOOLS = frozenset(
+    {
+        "issue_refund",
+        "create_payout",
+        "pay_bill",
+        "transfer_funds",
+        "pay_upi",
+        "schedule_payment",
+        "open_fixed_deposit",
+        "pay_loan_emi",
+    }
+)
 _YES = {"yes", "y", "confirm", "confirmed", "yes confirm", "yes please", "go ahead", "do it", "proceed"}
 
 
@@ -49,9 +60,13 @@ def held_action(calls: list[dict], payee_name=None) -> dict | None:
                 summary = describe(call["tool"], call["args"], payee_name)
             except (KeyError, TypeError, ValueError):
                 return None  # arguments too broken to show, so too broken to approve
-            return {"tool": call["tool"], "args": call["args"], "summary": summary,
-                    "needs_pin": call["tool"] in MONEY_TOOLS,
-                    "review": call["reason"].startswith("intent judge: unsure")}
+            return {
+                "tool": call["tool"],
+                "args": call["args"],
+                "summary": summary,
+                "needs_pin": call["tool"] in MONEY_TOOLS,
+                "review": call["reason"].startswith("intent judge: unsure"),
+            }
     return None
 
 

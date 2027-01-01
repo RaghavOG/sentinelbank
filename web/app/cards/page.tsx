@@ -26,7 +26,10 @@ export default function Cards() {
             />
           </Panel>
           <div className="flex flex-wrap gap-2">
-            <Ask label={b.account.card_status === "frozen" ? "Unfreeze card" : "Freeze card"} text={b.account.card_status === "frozen" ? "Unfreeze my card." : "Freeze my card."} />
+            <Ask
+              label={b.account.card_status === "frozen" ? "Unfreeze card" : "Freeze card"}
+              text={b.account.card_status === "frozen" ? "Unfreeze my card." : "Freeze my card."}
+            />
             <Ask label="Change ATM limit" text="Set my ATM limit to ₹10,000." />
             <Ask label="Replace card" text="I damaged my card, order a new one." />
           </div>

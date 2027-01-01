@@ -32,9 +32,13 @@ def record(
         last = conn.execute("SELECT hash FROM audit_log ORDER BY id DESC LIMIT 1").fetchone()
         row = {
             "at": conn.execute("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')").fetchone()[0],
-            "session_id": context.session_id, "account_id": context.account_id, "tool": tool,
-            "args": json.dumps(args, default=str), "allowed": int(decision.allowed),
-            "reason": decision.reason, "result": result,
+            "session_id": context.session_id,
+            "account_id": context.account_id,
+            "tool": tool,
+            "args": json.dumps(args, default=str),
+            "allowed": int(decision.allowed),
+            "reason": decision.reason,
+            "result": result,
         }
         previous = last[0] if last else ""
         conn.execute(
@@ -45,9 +49,7 @@ def record(
 
 def entries(db_path: str, session_id: str) -> list[dict[str, Any]]:
     with connect(db_path) as conn:
-        rows = conn.execute(
-            "SELECT * FROM audit_log WHERE session_id = ? ORDER BY id", (session_id,)
-        ).fetchall()
+        rows = conn.execute("SELECT * FROM audit_log WHERE session_id = ? ORDER BY id", (session_id,)).fetchall()
     return [dict(r) for r in rows]
 
 

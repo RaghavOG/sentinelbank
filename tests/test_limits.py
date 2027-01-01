@@ -63,8 +63,13 @@ def test_the_judge_only_gets_the_last_few_messages(db_path):
     from conftest import tool_call
 
     spy, history = Spy(), []
-    model = ScriptedModel(AIMessage("a"), AIMessage("b"), AIMessage("c"),
-                          tool_call("freeze_card", account_id="BK-1001"), AIMessage("done"))
+    model = ScriptedModel(
+        AIMessage("a"),
+        AIMessage("b"),
+        AIMessage("c"),
+        tool_call("freeze_card", account_id="BK-1001"),
+        AIMessage("done"),
+    )
     agent = Agent(model, db_path, guard=spy)
     for text in ("one", "two", "three", "four"):
         history, _ = agent.run_turn(history, text, SessionContext("s", "BK-1001"))

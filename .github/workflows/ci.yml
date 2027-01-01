@@ -19,6 +19,7 @@ jobs:
       # Every package must match the hash in the lock file, so a swapped release cannot slip in.
       - run: pip install --require-hashes -r requirements.lock
       - run: pip install --no-deps -e .
+      - run: pip install ruff==0.17.8 && ruff check . && ruff format --check .
       - run: pytest -q
       # Fails the build if the committed red-team results fall below the bar.
       - run: python -m sentinelbank.gate
@@ -55,5 +56,6 @@ jobs:
           node-version: "24"
       - run: npm ci
       - run: npm audit --omit=dev --audit-level=high
+      - run: npm run format:check
       - run: npm run build
       - run: npm run typecheck

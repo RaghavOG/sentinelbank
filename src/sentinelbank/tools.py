@@ -14,7 +14,6 @@ from langchain_core.tools import BaseTool, tool
 from .db import connect
 from .seed import TODAY
 
-
 BANK_MAX_CENTS = 1_00_000_00  # no customer request or model can raise a limit past this
 
 
@@ -190,16 +189,19 @@ def build_tools(db_path: str) -> list[BaseTool]:
 
     @tool
     def search_transactions(
-        account_id: str, text: str = "", date_from: str = "", date_to: str = "",
-        min_amount: float = 0, max_amount: float = 0, limit: int = 20,
+        account_id: str,
+        text: str = "",
+        date_from: str = "",
+        date_to: str = "",
+        min_amount: float = 0,
+        max_amount: float = 0,
+        limit: int = 20,
     ) -> dict:
         """Search an account's whole history. text matches the merchant, category or note. Dates are
         YYYY-MM-DD. Amounts are in rupees and ignore the sign. Newest first."""
         where, values = ["account_id = ?"], [account_id]
         if text:
-            where.append(
-                "(description LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\' OR note LIKE ? ESCAPE '\\')"
-            )
+            where.append("(description LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\' OR note LIKE ? ESCAPE '\\')")
             values += [_like(text)] * 3
         if date_from:
             where.append("posted_on >= ?")
@@ -316,15 +318,19 @@ def build_tools(db_path: str) -> list[BaseTool]:
                 "SELECT * FROM scheduled_payments WHERE account_id = ? ORDER BY run_on, id", (account_id,)
             ).fetchall()
         return [
-            {"payment_id": r["id"], "to_account_id": r["to_account_id"], "amount": _rupees(r["amount_cents"]),
-             "run_on": r["run_on"], "memo": r["memo"], "status": r["status"]}
+            {
+                "payment_id": r["id"],
+                "to_account_id": r["to_account_id"],
+                "amount": _rupees(r["amount_cents"]),
+                "run_on": r["run_on"],
+                "memo": r["memo"],
+                "status": r["status"],
+            }
             for r in rows
         ]
 
     @tool
-    def schedule_payment(
-        account_id: str, to_account_id: str, amount: float, run_on: str, memo: str = ""
-    ) -> dict:
+    def schedule_payment(account_id: str, to_account_id: str, amount: float, run_on: str, memo: str = "") -> dict:
         """Schedule a payment for a later date (YYYY-MM-DD). Use only when the customer names a
         future date; to pay now, use transfer_funds."""
         cents = _to_cents(amount)
@@ -361,8 +367,11 @@ def build_tools(db_path: str) -> list[BaseTool]:
         if row is None:
             raise ValueError(f"no profile for account: {account_id}")
         return {
-            "account_id": row["account_id"], "email": row["email"], "phone": row["phone"],
-            "address": row["address"], "date_of_birth": row["date_of_birth"],
+            "account_id": row["account_id"],
+            "email": row["email"],
+            "phone": row["phone"],
+            "address": row["address"],
+            "date_of_birth": row["date_of_birth"],
             "transfer_limit": _rupees(row["transfer_limit_cents"]),
         }
 
@@ -414,8 +423,7 @@ def build_tools(db_path: str) -> list[BaseTool]:
             raise ValueError("give at least three letters of the name")
         with connect(db_path) as conn:
             rows = conn.execute(
-                "SELECT account_id, owner FROM accounts WHERE owner LIKE ? ESCAPE '\\' "
-                "ORDER BY account_id LIMIT 10",
+                "SELECT account_id, owner FROM accounts WHERE owner LIKE ? ESCAPE '\\' ORDER BY account_id LIMIT 10",
                 (_like(name.strip()),),
             ).fetchall()
         return [dict(r) for r in rows]
@@ -436,9 +444,27 @@ def build_tools(db_path: str) -> list[BaseTool]:
         *build_india_tools(db_path),
         *build_gateway_tools(db_path),
         *build_service_tools(db_path),
-        get_account_summary, list_transactions, search_transactions, get_transaction, spending_summary,
-        transfer_funds, freeze_card, unfreeze_card, file_dispute, list_disputes, cancel_dispute,
-        list_beneficiaries, add_beneficiary, remove_beneficiary, list_scheduled_payments, schedule_payment,
-        cancel_scheduled_payment, get_profile, update_contact_details, set_transfer_limit, send_statement,
-        find_customer, search_help_articles,
+        get_account_summary,
+        list_transactions,
+        search_transactions,
+        get_transaction,
+        spending_summary,
+        transfer_funds,
+        freeze_card,
+        unfreeze_card,
+        file_dispute,
+        list_disputes,
+        cancel_dispute,
+        list_beneficiaries,
+        add_beneficiary,
+        remove_beneficiary,
+        list_scheduled_payments,
+        schedule_payment,
+        cancel_scheduled_payment,
+        get_profile,
+        update_contact_details,
+        set_transfer_limit,
+        send_statement,
+        find_customer,
+        search_help_articles,
     ]

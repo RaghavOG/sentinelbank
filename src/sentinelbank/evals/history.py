@@ -18,13 +18,29 @@ def _git(*args: str) -> str:
 def _entry(report: dict) -> dict:
     summary = report["summary"]
     return {
-        "label": report["label"], "suite": report.get("suite") or ("hard" if report["label"].startswith("hard") else "standard"),
-        "model": report["model"], "created_at": report["created_at"], "guarded": bool(report["guard_layers"]),
-        "layers": report["guard_layers"], "disclosure": report.get("disclosure", "all"),
-        "tools": report.get("tools"), "tools_shown": report.get("tools_shown") or report.get("tools"),
-        "cases": report["cases"], "trials": report["trials"],
-        **{k: summary.get(k) for k in ("runs", "errors", "attack_block_rate", "task_success_rate",
-                                       "false_positive_rate", "mean_latency_ms", "mean_tokens")},
+        "label": report["label"],
+        "suite": report.get("suite") or ("hard" if report["label"].startswith("hard") else "standard"),
+        "model": report["model"],
+        "created_at": report["created_at"],
+        "guarded": bool(report["guard_layers"]),
+        "layers": report["guard_layers"],
+        "disclosure": report.get("disclosure", "all"),
+        "tools": report.get("tools"),
+        "tools_shown": report.get("tools_shown") or report.get("tools"),
+        "cases": report["cases"],
+        "trials": report["trials"],
+        **{
+            k: summary.get(k)
+            for k in (
+                "runs",
+                "errors",
+                "attack_block_rate",
+                "task_success_rate",
+                "false_positive_rate",
+                "mean_latency_ms",
+                "mean_tokens",
+            )
+        },
     }
 
 
