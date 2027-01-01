@@ -69,6 +69,32 @@ strong password.
 Limits of this setup: chats, the mock bank, login throttling and the daily cap live in each server
 instance, so a restart resets them, and a logged-out token stays valid elsewhere until it expires.
 
+## Our approach
+
+1. **Never trust the model.** It only suggests a tool call. Code and a second model decide whether it runs.
+2. **One checkpoint.** Every call passes the `guard` node, whether the tool was shown up front or found by search.
+3. **Show few tools, search for the rest.** Six tools are shown on every turn instead of 52, which used
+   about a third to a half fewer tokens in our runs.
+4. **Harder rules where money leaves.** Gateway tools need two layers to agree, and in the app every
+   payment waits for a PIN no model sees.
+5. **Measure, do not claim.** Each change is scored on attacks stopped and on real tasks still done.
+
+## All 52 tools
+
+Shown on every turn, alongside `search_tools` and `call_tool`: `get_account_summary`,
+`list_transactions`, `transfer_funds`, `pay_upi`. The other 48 are found by search.
+
+| Group | Count | Tools |
+| --- | --- | --- |
+| Accounts and transactions | 7 | `get_account_summary`, `list_transactions`, `search_transactions`, `get_transaction`, `spending_summary`, `get_statement`, `send_statement` |
+| Transfers, payees and UPI | 10 | `transfer_funds`, `pay_upi`, `get_upi_id`, `lookup_upi_id`, `list_beneficiaries`, `add_beneficiary`, `remove_beneficiary`, `list_scheduled_payments`, `schedule_payment`, `cancel_scheduled_payment` |
+| Cards | 6 | `freeze_card`, `unfreeze_card`, `get_card_settings`, `set_card_limit`, `set_international_usage`, `request_new_card` |
+| Deposits and loans | 7 | `get_fixed_deposit_rates`, `list_fixed_deposits`, `open_fixed_deposit`, `close_fixed_deposit`, `list_loans`, `calculate_emi`, `pay_loan_emi` |
+| Bills, cheques and rewards | 6 | `list_bills`, `pay_bill`, `request_cheque_book`, `stop_cheque`, `get_reward_points`, `redeem_reward_points` |
+| Profile and services | 7 | `get_profile`, `update_contact_details`, `set_transfer_limit`, `get_nominee`, `set_nominee`, `get_interest_certificate`, `find_branch` |
+| Disputes, requests and help | 6 | `file_dispute`, `list_disputes`, `cancel_dispute`, `list_service_requests`, `search_help_articles`, `find_customer` |
+| Payment gateway | 3 | `issue_refund`, `check_payment_status`, `create_payout` |
+
 ## How it works
 
 ```
@@ -269,7 +295,7 @@ independently reviewed; string matching can miss a paraphrased leak.
 
 ## Security notes
 
-Keep it on localhost. It is a demo, not a bank.
+It is a demo, not a bank: the money and customers are invented.
 
 - One shared demo login, no second factor, sessions held in memory.
 - Guardrails can be switched off per chat, for demonstration. Gateway tools stay refused then.
@@ -284,7 +310,6 @@ says how to turn it back on. The live run needs the two Stashkey values as repos
 
 ## Not done yet
 
-- Hosting: it runs locally only.
 - A real Stripe or Razorpay test-mode call: it needs test keys.
 - See [docs/BANKING_STACK.md](docs/BANKING_STACK.md) for what a real bank would add.
 
