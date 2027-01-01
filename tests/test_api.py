@@ -71,3 +71,14 @@ def test_tool_activity_is_masked_like_the_reply(db_path):
     assert chat["calls"] == activity and activity
     assert email not in json.dumps(activity)
     assert "***@" in json.dumps(activity)
+
+
+def test_a_held_action_expires(db_path, monkeypatch):
+    model = ScriptedModel(tool_call("freeze_card", account_id="BK-1001"), AIMessage("waiting"))
+    judge = ScriptedModel(AIMessage('{"approve": false}'))
+    with TestClient(create_app(Settings("openai", "test", db_path), model, judge=judge)) as client:
+        session_id = sign_in(client)
+        assert client.post("/chat", json={"session_id": session_id, "message": "hi"}).json()["pending"]
+        monkeypatch.setattr("sentinelbank.api.HELD_SECONDS", -1)
+        assert client.post("/confirm", json={"session_id": session_id, "accept": True}).status_code == 409
+        assert client.get(f"/sessions/{session_id}").json()["account"]["card_status"] == "active"

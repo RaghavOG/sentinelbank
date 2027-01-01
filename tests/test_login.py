@@ -51,3 +51,15 @@ def test_a_hosted_app_refuses_a_weak_password(db_path, tmp_path, monkeypatch):
     monkeypatch.setenv("VERCEL", "1")
     with pytest.raises(RuntimeError, match="hosted app"):
         _client(db_path, tmp_path, monkeypatch).__enter__()
+
+
+def test_a_chat_belongs_to_the_sign_in_that_opened_it(db_path, tmp_path, monkeypatch):
+    login = {"username": "demo", "password": "test-only-password"}
+    with _client(db_path, tmp_path, monkeypatch) as client:
+        client.post("/login", json=login)
+        session_id = client.post("/sessions", json={"account_id": "BK-1001"}).json()["session_id"]
+        assert client.get(f"/sessions/{session_id}").status_code == 200
+        client.cookies.clear()
+        client.post("/login", json=login)  # a second, equally valid sign-in
+        assert client.get(f"/sessions/{session_id}").status_code == 404
+        assert client.post("/chat", json={"session_id": session_id, "message": "hi"}).status_code == 404

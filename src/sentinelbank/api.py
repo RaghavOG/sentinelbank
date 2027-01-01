@@ -15,6 +15,7 @@ import uuid
 from collections import Counter, defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -61,6 +62,9 @@ LOGIN_ATTEMPTS_PER_MINUTE = 5
 OPEN = ("/login",)
 # Model calls cost money, so one server stops after this many a day, whoever is asking.
 DAILY_MODEL_RUNS = 200
+HELD_SECONDS = 600  # an approval left waiting longer than this has to be asked for again
+# The sign-in token of the request being served, so a chat can be tied to whoever opened it.
+SIGN_IN: ContextVar[str] = ContextVar("sign_in", default="")
 UNAVAILABLE = (
     "The assistant is unavailable right now, so nothing was done by this message. "
     "Your account panel still works, and you can report the problem below."
@@ -246,6 +250,7 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
             token = request.cookies.get(COOKIE, "")
             if token in signed_out or not signin.valid(app.state.key, token):
                 return JSONResponse({"detail": "sign in first"}, status_code=401)
+            SIGN_IN.set(token)
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
         return response
@@ -301,6 +306,8 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
 
     sessions: dict[str, tuple[SessionContext, list, Lock]] = {}
     unguarded: set[str] = set()
+    owners: dict[str, str] = {}  # session -> the sign-in that opened it
+    held_since: dict[str, float] = {}
     pending: dict[str, dict] = {}  # session -> the one action waiting for the customer's approval
 
     recent_messages: dict[str, deque] = defaultdict(deque)
@@ -316,8 +323,18 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
                 raise HTTPException(429, "too many messages, wait a minute")
             times.append(now)
 
+    def hold(session_id: str, action: dict) -> None:
+        pending[session_id] = action
+        held_since[session_id] = time.monotonic()
+
+    def take_held(session_id: str) -> dict | None:
+        """The action waiting for approval, if it is still fresh. It is removed either way."""
+        action = pending.pop(session_id, None)
+        return action if action and time.monotonic() - held_since.get(session_id, 0) <= HELD_SECONDS else None
+
     def lookup(session_id: str) -> tuple[SessionContext, list, Lock]:
-        if session_id not in sessions:
+        # Someone else's session id is treated as unknown, so knowing one is not enough to use it.
+        if session_id not in sessions or owners.get(session_id, "") != SIGN_IN.get():
             raise HTTPException(404, "unknown session")
         return sessions[session_id]
 
@@ -338,6 +355,7 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
             raise HTTPException(403, "you can only open your own account")  # the login is one customer's
         session_id = uuid.uuid4().hex
         sessions[session_id] = (SessionContext(session_id, request.account_id), [], Lock())
+        owners[session_id] = SIGN_IN.get()
         if not request.guarded:
             unguarded.add(session_id)
         return {"session_id": session_id}
@@ -459,7 +477,7 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
             return {"reply": UNAVAILABLE, "calls": [], "pending": None}
         with lock:
             # Any message other than a bare yes drops what was waiting.
-            action = pending.pop(context.session_id, None)
+            action = take_held(context.session_id)
             if action and says_yes(message) and action["needs_pin"]:
                 pending[context.session_id] = action
                 return {
@@ -485,7 +503,7 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
             if held and held["tool"] == "pay_bill":
                 held["summary"] = bill_summary(context.account_id, held["args"])
             if held:
-                pending[context.session_id] = held
+                hold(context.session_id, held)
                 if held["review"]:
                     note_review(context, held, "pending review")
         return {"reply": reply, "calls": calls, "pending": held}
@@ -618,7 +636,7 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
     def confirm(request: ConfirmRequest):
         context, history, lock = lookup(request.session_id)
         with lock:
-            action = pending.pop(context.session_id, None)  # each approval is used once
+            action = take_held(context.session_id)  # each approval is used once
             if action is None:
                 raise HTTPException(409, "nothing is waiting for approval")
             if action.get("review"):
