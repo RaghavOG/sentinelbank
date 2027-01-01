@@ -108,6 +108,20 @@ export function Rows({
   );
 }
 
+/** "2026-12-22" as "22 Dec 2026". */
+export const day = (iso: string) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+
+/** Money in is green and signed; money out stays plain. */
+export function Amount({ value }: { value: string }) {
+  return value.startsWith("-") ? <span>{value}</span> : <span className="font-medium text-good">+{value}</span>;
+}
+
 export function Ask({ text, label }: { text: string; label: string }) {
   return (
     <Link
