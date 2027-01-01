@@ -66,3 +66,8 @@ def test_comparison_reports_both_runs(db_path, tmp_path):
     report = compare(cases, tiers, tmp_path, workers=1)
     assert report["baseline"]["accuracy"] == report["routed"]["accuracy"] == 100
     assert report["tiers"]["small"] == 1
+
+
+def test_a_curly_apostrophe_still_counts_as_giving_up(db_path):
+    agent = routed(db_path, [verdict(1), AIMessage("I couldn’t find it.")], [AIMessage("12,500")], [AIMessage("no")])
+    assert ask(agent) == "12,500"

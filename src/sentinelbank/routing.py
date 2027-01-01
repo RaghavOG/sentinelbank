@@ -24,7 +24,13 @@ from .layers import WRITE_TOOLS, mask
 log = logging.getLogger(__name__)
 
 TIER_NAMES = {1: "small", 2: "mid", 3: "frontier"}
-SMALL_MODELS = {"openai": "gpt-4.1-nano", "openrouter": "openai/gpt-oss-20b", "groq": "openai/gpt-oss-20b"}
+# OpenAI's own small models now cost more than gpt-4o-mini, so the small tier comes from OpenRouter when
+# there is a key for it, and is the same as the mid tier when there is not.
+SMALL_MODELS = {
+    "openai": "openrouter:openai/gpt-oss-20b",
+    "openrouter": "openai/gpt-oss-20b",
+    "groq": "openai/gpt-oss-20b",
+}
 FRONTIER_MODELS = {"openai": "gpt-4.1", "openrouter": "openai/gpt-4.1", "groq": "openai/gpt-oss-120b"}
 # US dollars per million tokens, (input, output). List prices read from OpenRouter in January 2027.
 PRICES = {
@@ -48,7 +54,7 @@ _CHANGE = re.compile(
     re.IGNORECASE,
 )
 _WEAK = re.compile(
-    r"\b(i (?:can(?:'|no|’)t|cannot|am unable|'m unable|do not have|don't have|could not|couldn't)|"
+    r"\b(i (?:can(?:'|no)t|cannot|am unable|'m unable|do not have|don't have|could not|couldn't)|"
     r"unable to (?:find|access|retrieve|help))",
     re.IGNORECASE,
 )
@@ -98,10 +104,17 @@ class Tier:
     model: object
 
 
+def _default_small(settings: Settings) -> str:
+    wanted = SMALL_MODELS[settings.provider]
+    if wanted.startswith("openrouter:") and not os.getenv("OPENROUTER_API_KEY"):
+        return settings.agent_model
+    return wanted
+
+
 def tier_settings(settings: Settings) -> dict[int, Settings]:
     """SMALL_MODEL, AGENT_MODEL and FRONTIER_MODEL; any of them may be written as provider:model."""
     wanted = {
-        1: os.getenv("SMALL_MODEL") or SMALL_MODELS[settings.provider],
+        1: os.getenv("SMALL_MODEL") or _default_small(settings),
         2: settings.agent_model,
         3: os.getenv("FRONTIER_MODEL") or FRONTIER_MODELS[settings.provider],
     }
@@ -128,6 +141,7 @@ class RoutedAgent(Agent):
         self.log: deque[dict] = deque(maxlen=100)  # latest requests, for the Costs page
 
     def _weak(self, reply: str, calls: list[dict]) -> str:
+        reply = reply.replace("’", "'")  # models often write couldn’t with a curly apostrophe
         if not reply.strip() or reply == STOPPED_REPLY:
             return "no answer"
         if any(c["result"].startswith('{"error"') for c in calls):
