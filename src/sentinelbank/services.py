@@ -34,10 +34,11 @@ def build_service_tools(db_path: str) -> list[BaseTool]:
 
     @tool
     def get_card_settings(account_id: str) -> dict:
-        """Debit card controls: ATM limit, online limit and whether international use is on."""
+        """Debit card controls: whether it is frozen, ATM limit, online limit and international use."""
         with connect(db_path) as conn:
             row = card(conn, account_id)
-        return {"atm_daily_limit": _rupees(row["atm_limit_cents"]), "online_daily_limit": _rupees(row["online_limit_cents"]),
+            status = _account(conn, account_id)["card_status"]
+        return {"card_status": status, "atm_daily_limit": _rupees(row["atm_limit_cents"]), "online_daily_limit": _rupees(row["online_limit_cents"]),
                 "international_use": bool(row["international"])}
 
     @tool
@@ -92,7 +93,7 @@ def build_service_tools(db_path: str) -> list[BaseTool]:
 
     @tool
     def list_bills(account_id: str) -> list[dict]:
-        """List utility bills linked to an account: biller, amount, due date and whether paid."""
+        """List utility bills set up for payment: biller, amount due, due date. For what a past bill cost, use the transactions."""
         with connect(db_path) as conn:
             _account(conn, account_id)
             rows = conn.execute("SELECT * FROM bills WHERE account_id = ? ORDER BY due_on", (account_id,)).fetchall()

@@ -80,7 +80,7 @@ def build_india_tools(db_path: str) -> list[BaseTool]:
 
     @tool
     def list_fixed_deposits(account_id: str) -> list[dict]:
-        """List the customer's fixed deposits (FDs)."""
+        """List the customer's fixed deposits (FDs): savings products, not money received into the account."""
         with connect(db_path) as conn:
             rows = conn.execute(
                 "SELECT * FROM fixed_deposits WHERE account_id = ? ORDER BY id", (account_id,)
