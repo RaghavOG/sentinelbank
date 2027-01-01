@@ -12,3 +12,6 @@ data/
 *.pristine
 
 .vercel
+
+# The demo video is a release file, not part of the repository.
+*.mp4

@@ -12,3 +12,4 @@ Dockerfile
 .git
 tests
 .pytest_cache
+*.mp4

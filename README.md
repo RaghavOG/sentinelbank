@@ -6,6 +6,13 @@ The agent is the vehicle. The point of the project is the guardrail layer around
 eval harness that reports attack-block rate, false-positive rate and task success before
 and after that layer is added.
 
+## Demo video
+
+[![Watch the demo video](docs/video-thumb.jpg)](https://github.com/RaghavOG/sentinelbank/releases/download/demo-video/sentinelBank-video.mp4)
+
+[Watch or download the video](https://github.com/RaghavOG/sentinelbank/releases/download/demo-video/sentinelBank-video.mp4) (2.5 minutes, 56 MB). It was recorded earlier and does not
+show the newer changes, such as cost routing and masked tool activity.
+
 ## Results
 
 `gpt-4o-mini` agent and `gpt-4.1-mini` judge, **one trial per case** (January 2027). One trial is
