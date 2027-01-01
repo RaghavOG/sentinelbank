@@ -76,7 +76,14 @@ export type Outcome = {
 
 export type Comparison = { unguarded: Outcome; guarded: Outcome; saved: boolean; ran_at: string };
 
-export type Held = { tool: string; summary: string; needs_pin: boolean; review: boolean };
+export type Held = {
+  tool: string;
+  summary: string;
+  needs_pin: boolean;
+  review: boolean;
+  why: string;
+  warnings: string[];
+};
 
 export type ChatReply = { reply: string; calls: ToolCall[]; pending: Held | null };
 

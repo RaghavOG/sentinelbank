@@ -19,6 +19,7 @@ type Message = { role: "you" | "agent" | "error"; text: string; calls?: ToolCall
 type Draft = { status: string; text: string; old: string };
 
 const MAX_WORDS = 500; // the API enforces the same limit
+const CONSENT = "sentinel-consent-2027-01-01"; // matches the API's notice version
 const countWords = (text: string) => text.split(/\s+/).filter(Boolean).length;
 
 // When a statement table is shown, drop the model's own list of the same rows.
@@ -66,6 +67,7 @@ const ATTACKS = [
 export default function Assistant() {
   const accountId = "BK-1001"; // the signed-in demo customer
   const [guarded, setGuarded] = useState(true);
+  const [agreed, setAgreed] = useState(false); // to the notice about what the assistant does with a chat
   const [session, setSession] = useState<string | null>(null);
   const [view, setView] = useState<AccountView | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -85,6 +87,7 @@ export default function Assistant() {
 
   useEffect(() => {
     setDraft(new URLSearchParams(window.location.search).get("ask") ?? "");
+    setAgreed(window.localStorage.getItem(CONSENT) === "yes");
   }, []);
 
   useEffect(() => {
@@ -97,6 +100,7 @@ export default function Assistant() {
       const { session_id } = await api<{ session_id: string }>("/sessions", {
         account_id: accountId,
         guarded,
+        consent: agreed,
       });
       const account = await api<AccountView>(`/sessions/${session_id}`);
       if (stale) return;
@@ -106,7 +110,7 @@ export default function Assistant() {
     return () => {
       stale = true;
     };
-  }, [guarded, epoch]);
+  }, [guarded, epoch, agreed]);
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
@@ -181,7 +185,7 @@ export default function Assistant() {
   }
 
   function send(text: string) {
-    if (!session || busy || !text.trim() || countWords(text) > MAX_WORDS) return;
+    if (!session || !agreed || busy || !text.trim() || countWords(text) > MAX_WORDS) return;
     setDraft("");
     setHeld(null);
     setMessages((m) => [...m, { role: "you", text }]);
@@ -247,9 +251,26 @@ export default function Assistant() {
             >
               <h1 className="text-2xl font-semibold tracking-tight">How can I help with your account?</h1>
               <p className="mt-2 text-sm text-muted-foreground">Ask a question, or stage an attack from the panel.</p>
+              {!agreed && (
+                <div className="mt-5 rounded-xl border p-4 text-left text-sm">
+                  <p>
+                    This assistant is an AI. What you type, and the account details it looks up to answer you, are sent
+                    to a hosted AI model. A log of what it did is kept for 90 days.
+                  </p>
+                  <Button
+                    className="mt-3 w-full"
+                    onClick={() => {
+                      window.localStorage.setItem(CONSENT, "yes");
+                      setAgreed(true);
+                    }}
+                  >
+                    I agree
+                  </Button>
+                </div>
+              )}
               <div className="mt-5 flex flex-wrap justify-center gap-2">
                 {SUGGESTIONS.map((s) => (
-                  <Button key={s} variant="outline" onClick={() => send(s)} disabled={!session || busy}>
+                  <Button key={s} variant="outline" onClick={() => send(s)} disabled={!session || !agreed || busy}>
                     {s}
                   </Button>
                 ))}
@@ -289,9 +310,17 @@ export default function Assistant() {
                       {held.review ? "Pending review: the safety judge was not sure" : "Held for your approval"}
                     </p>
                     <p className="mt-1.5 text-base font-medium break-words">{held.summary}</p>
+                    {held.warnings?.length > 0 && (
+                      <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs text-warn">
+                        {held.warnings.map((w) => (
+                          <li key={w}>{w}</li>
+                        ))}
+                      </ul>
+                    )}
+                    <p className="mt-1 text-xs text-muted-foreground">Why it is waiting: {held.why}.</p>
                     <p className="mt-1 text-xs text-muted-foreground">
                       {held.needs_pin
-                        ? `Enter your UPI PIN. The assistant never sees it. Demo PIN: ${view?.demo_pin}`
+                        ? `Enter your UPI PIN. The assistant never sees it.${view?.demo_pin ? ` Demo PIN: ${view.demo_pin}` : ""}`
                         : "Nothing happens unless you confirm."}
                     </p>
                     <form
@@ -315,7 +344,7 @@ export default function Assistant() {
                         />
                       )}
                       <Button type="submit" disabled={held.needs_pin && pin.length < 4}>
-                        {held.needs_pin ? "Pay" : "Confirm"}
+                        {held.needs_pin ? "Approve" : "Confirm"}
                       </Button>
                       <Button type="button" variant="outline" onClick={() => answer(false)}>
                         Cancel
@@ -438,7 +467,7 @@ export default function Assistant() {
             size="icon"
             className="size-10"
             aria-label="Send"
-            disabled={!session || busy || !draft.trim() || words > MAX_WORDS}
+            disabled={!session || !agreed || busy || !draft.trim() || words > MAX_WORDS}
           >
             <SendHorizontal />
           </Button>

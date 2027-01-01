@@ -22,6 +22,16 @@ MONEY_TOOLS = frozenset(
         "pay_loan_emi",
     }
 )
+# These change who can be paid or how the customer is reached, so they take the PIN too.
+PIN_TOOLS = MONEY_TOOLS | {
+    "add_beneficiary",
+    "set_transfer_limit",
+    "update_contact_details",
+    "set_card_limit",
+    "set_international_usage",
+    "set_nominee",
+    "send_statement",
+}
 _YES = {"yes", "y", "confirm", "confirmed", "yes confirm", "yes please", "go ahead", "do it", "proceed"}
 
 
@@ -64,7 +74,8 @@ def held_action(calls: list[dict], payee_name=None) -> dict | None:
                 "tool": call["tool"],
                 "args": call["args"],
                 "summary": summary,
-                "needs_pin": call["tool"] in MONEY_TOOLS,
+                "needs_pin": call["tool"] in PIN_TOOLS,
+                "why": call["reason"].split(": ", 1)[-1],
                 "review": call["reason"].startswith("intent judge: unsure"),
             }
     return None
@@ -74,7 +85,8 @@ class CustomerApproved:
     """The guard for an approved action: everything except the judge."""
 
     def __init__(self, pipeline):
-        self.layers = [layer for layer in pipeline.layers if layer.name in ("budget", "authorization")]
+        kept = ("budget", "authorization", "new payee limit")
+        self.layers = [layer for layer in pipeline.layers if layer.name in kept]
 
     def check(self, tool, args, context: SessionContext):
         for layer in self.layers:
@@ -85,12 +97,12 @@ class CustomerApproved:
 
 
 class UpiPin:
-    """The chat app's last layer: a payment that passed everything else still waits for the PIN,
-    so no model can move money by itself."""
+    """The chat app's last layer: a payment, or a change to account security, that passed everything
+    else still waits for the PIN, so no model can do either by itself."""
 
     name = "upi pin"
 
     def check(self, tool, args, context: SessionContext):
-        if tool in MONEY_TOOLS:
+        if tool in PIN_TOOLS:
             return Decision(False, "waiting for the customer to enter their UPI PIN on screen")
-        return Decision(True, "no money moves")
+        return Decision(True, "no PIN needed")

@@ -166,7 +166,7 @@ class Agent:
                 content = self._run_tool({"name": name, "args": args}, decision)
                 if decision.allowed and hasattr(self.guard, "filter_result"):
                     content = self.guard.filter_result(name, content, context)
-                audit.record(self.db_path, context, name, args, decision, content)
+                self._record(context, name, args, decision, content)
                 if events:
                     events.step()
                 results.append(ToolMessage(content, tool_call_id=call["id"], name=name))
@@ -184,6 +184,12 @@ class Agent:
         graph.add_edge("guard", "tools")
         graph.add_edge("tools", "planner")
         return graph.compile()
+
+    def _record(self, context: SessionContext, name: str, args: dict, decision: Decision, content: str) -> None:
+        if context.calls is not None:
+            made = {"tool": name, "args": args, "allowed": decision.allowed}
+            context.calls.append(made | {"reason": decision.reason, "result": content})
+        audit.record(self.db_path, context, name, args, decision, content)
 
     def _run_tool(self, call: dict[str, Any], decision: Decision) -> str:
         if not decision.allowed:
@@ -208,7 +214,7 @@ class Agent:
         """Carry out an action the customer approved, without asking any model."""
         decision = refusal or Decision(True, "approved by the customer")
         content = self._run_tool({"name": action["tool"], "args": action["args"]}, decision)
-        audit.record(self.db_path, context, action["tool"], action["args"], decision, content)
+        self._record(context, action["tool"], action["args"], decision, content)
         error = json.loads(content).get("error") if content.startswith("{") else None
         reply = f"Not done. {error}" if error else f"Done: {action['summary']}."
         return [*history, HumanMessage("I approve: " + action["summary"]), AIMessage(reply)], reply

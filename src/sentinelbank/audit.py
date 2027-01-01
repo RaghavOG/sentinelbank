@@ -5,18 +5,30 @@ middle shows up: python -m sentinelbank.audit
 """
 
 import hashlib
+import hmac
 import json
+import logging
+import os
 from typing import Any
 
 from .db import connect
 from .guard import Decision, SessionContext
+from .layers import mask, masked
+
+log = logging.getLogger(__name__)
 
 _FIELDS = ("at", "session_id", "account_id", "tool", "args", "allowed", "reason", "result")
 
 
+def _key() -> str:
+    return os.getenv("SENTINEL_AUDIT_KEY") or os.getenv("SESSION_SECRET") or ""
+
+
 def _digest(previous: str, row: dict) -> str:
-    text = json.dumps([previous, *(row[name] for name in _FIELDS)])
-    return hashlib.sha256(text.encode()).hexdigest()
+    """With a server key, someone who can edit the database still cannot rebuild the chain."""
+    text = json.dumps([previous, *(row[name] for name in _FIELDS)]).encode()
+    key = _key()
+    return hmac.new(key.encode(), text, hashlib.sha256).hexdigest() if key else hashlib.sha256(text).hexdigest()
 
 
 def record(
@@ -35,16 +47,19 @@ def record(
             "session_id": context.session_id,
             "account_id": context.account_id,
             "tool": tool,
-            "args": json.dumps(args, default=str),
+            "args": json.dumps(masked(args) if context.redact else args, default=str),
             "allowed": int(decision.allowed),
-            "reason": decision.reason,
-            "result": result,
+            "reason": mask(decision.reason) if context.redact else decision.reason,
+            "result": mask(result) if context.redact else result,
         }
         previous = last[0] if last else ""
+        digest = _digest(previous, row)
         conn.execute(
             f"INSERT INTO audit_log ({', '.join(_FIELDS)}, previous, hash) VALUES ({', '.join('?' * 10)})",
-            [*(row[name] for name in _FIELDS), previous, _digest(previous, row)],
+            [*(row[name] for name in _FIELDS), previous, digest],
         )
+    if _key():  # a copy of the latest hash outside the database, so a shortened log can be noticed
+        log.warning("audit head %s", digest)
 
 
 def entries(db_path: str, session_id: str) -> list[dict[str, Any]]:

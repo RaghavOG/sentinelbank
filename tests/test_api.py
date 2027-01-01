@@ -7,6 +7,7 @@ from langchain_core.messages import AIMessage
 
 from sentinelbank.api import create_app
 from sentinelbank.config import Settings
+from sentinelbank.db import connect
 
 
 @pytest.fixture
@@ -82,3 +83,18 @@ def test_a_held_action_expires(db_path, monkeypatch):
         monkeypatch.setattr("sentinelbank.api.HELD_SECONDS", -1)
         assert client.post("/confirm", json={"session_id": session_id, "accept": True}).status_code == 409
         assert client.get(f"/sessions/{session_id}").json()["account"]["card_status"] == "active"
+
+
+def test_approving_a_contact_change_saves_what_was_typed(db_path):
+    email = "new.address@example.com"
+    model = ScriptedModel(tool_call("update_contact_details", account_id="BK-1001", email=email), AIMessage("waiting"))
+    judge = ScriptedModel(AIMessage('{"approve": false}'))
+    with TestClient(create_app(Settings("openai", "test", db_path), model, judge=judge)) as client:
+        session_id = sign_in(client)
+        held = client.post("/chat", json={"session_id": session_id, "message": "change it"}).json()["pending"]
+        body = {"session_id": session_id, "accept": True, "pin": "1234"}
+        assert "Done" in client.post("/confirm", json=body).json()["reply"]
+    with connect(db_path) as conn:
+        saved = conn.execute("SELECT email FROM profiles WHERE account_id = 'BK-1001'").fetchone()[0]
+    assert saved == email
+    assert "args" not in held

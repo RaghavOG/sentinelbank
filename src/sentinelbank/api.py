@@ -2,12 +2,14 @@
 
 import asyncio
 import csv
+import hashlib
 import hmac
 import io
 import json
 import logging
 import os
 import queue
+import re
 import secrets
 import threading
 import time
@@ -16,7 +18,8 @@ from collections import Counter, defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from datetime import datetime, timezone
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
@@ -35,8 +38,9 @@ from .evals.runner import run_case
 from .gateway import GATEWAY_TOOLS
 from .guard import AllowAll, Decision, SessionContext
 from .india import statement_rows, upi_owner
-from .layers import Pipeline, build_guard, mask
+from .layers import Pipeline, build_guard, mask, masked
 from .pin import check_pin
+from .policy import HelpProvenance, LookupLimit, NewPayeeLimit, warnings
 from .progressive import ProgressiveAgent
 from .replay import Replay, fingerprint
 from .routing import RoutedAgent, build_tiers, cost, usage
@@ -62,6 +66,10 @@ LOGIN_ATTEMPTS_PER_MINUTE = 5
 OPEN = ("/login",)
 # Model calls cost money, so one server stops after this many a day, whoever is asking.
 DAILY_MODEL_RUNS = 200
+REQUESTS_PER_MINUTE = 300  # every route, per sign-in
+CONSENT_VERSION = "2027-01-01"  # bump when the notice shown before the chat changes
+# Demo features that a bank must not offer. SENTINEL_BANK_MODE=on refuses them.
+DEMO_ONLY = re.compile(r"/(reset|compare|sessions/[^/]+/plant)$")
 HELD_SECONDS = 600  # an approval left waiting longer than this has to be asked for again
 # The sign-in token of the request being served, so a chat can be tied to whoever opened it.
 SIGN_IN: ContextVar[str] = ContextVar("sign_in", default="")
@@ -73,6 +81,7 @@ UNAVAILABLE = (
 
 class SessionRequest(BaseModel):
     account_id: str = Field(max_length=20)
+    consent: bool = False  # the customer accepted the notice shown before the assistant
     guarded: bool = True  # off only to demonstrate what the ownership check stops
 
 
@@ -126,13 +135,15 @@ class ResetRequest(BaseModel):
     confirm: bool
 
 
-def masked(value):
-    """`mask` over every string in a tool's arguments."""
-    if isinstance(value, dict):
-        return {k: masked(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [masked(v) for v in value]
-    return mask(value) if isinstance(value, str) else value
+def purge_records(folder: Path, days: int) -> None:
+    """Complaints, reviews and consents are kept as long as the audit log and no longer."""
+    oldest = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    for name in ("incidents.jsonl", "reviews.jsonl", "consent.jsonl"):
+        path = folder / name
+        if path.is_file():
+            lines = path.read_text(encoding="utf-8").splitlines()
+            kept = [line for line in lines if json.loads(line)["at"] >= oldest]
+            path.write_text("".join(f"{line}\n" for line in kept), encoding="utf-8")
 
 
 def live_summary(entries: list[dict]) -> list[dict]:
@@ -186,7 +197,10 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
             seed(settings.db_path)
         tracing.setup()
         providers.configure(os.getenv("SENTINEL_GATEWAY") or "mock")
-        audit.purge(settings.db_path, int(os.getenv("SENTINEL_RETENTION_DAYS", "90")))
+        days = int(os.getenv("SENTINEL_RETENTION_DAYS", "90"))
+        audit.purge(settings.db_path, days)
+        purge_records(Path(settings.db_path).parent, days)
+        app.state.bank_mode = os.getenv("SENTINEL_BANK_MODE", "off").lower() == "on"
         hosted = bool(os.getenv("VERCEL"))
         if hosted and (len(os.getenv("SENTINEL_PASSWORD", "")) < 16 or len(os.getenv("SESSION_SECRET", "")) < 32):
             raise RuntimeError("a hosted app needs SENTINEL_PASSWORD (16+) and SESSION_SECRET (32+)")
@@ -204,7 +218,15 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
                 app.state.password = saved.get("password") or secrets.token_urlsafe(9)
                 note.write_text(f"username: {app.state.username}\npassword: {app.state.password}\n", encoding="utf-8")
                 log.warning("SENTINEL_PASSWORD is not set; the local login is in %s", note)
-        guard = Pipeline([*build_guard("full", judge or model).layers, UpiPin()])
+        guard = Pipeline(
+            [
+                HelpProvenance(),  # first, so it sees the article as it is stored
+                *build_guard("full", judge or model).layers,
+                NewPayeeLimit(settings.db_path),
+                LookupLimit(),
+                UpiPin(),
+            ]
+        )
         # Off unless asked for: the published security scores were measured on the single agent model.
         strategy = os.getenv("SENTINEL_CHAT_STRATEGY", "").lower()
         if not strategy:
@@ -237,6 +259,7 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
     signed_out: set[str] = set()  # this server's record of logged-out tokens
     attempts: dict[str, deque] = defaultdict(deque)
     model_runs: Counter = Counter()
+    requests_seen: dict[str, deque] = defaultdict(deque)
 
     def spend(runs: int = 1) -> None:
         day = datetime.now(timezone.utc).date().isoformat()
@@ -246,6 +269,22 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
 
     @app.middleware("http")
     async def require_login(request: Request, call_next):
+        # Hosted, the only way in is through the web app, which signs what it forwards.
+        if os.getenv("VERCEL"):
+            expected = hmac.new(app.state.key.encode(), b"sentinel-web", hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(request.headers.get("x-service-token", "").encode(), expected.encode()):
+                return JSONResponse({"detail": "not from the web app"}, status_code=403)
+        if app.state.bank_mode and DEMO_ONLY.search(request.url.path):
+            return JSONResponse({"detail": "not available in bank mode"}, status_code=403)
+        caller = request.cookies.get(COOKIE) or request.headers.get("x-client-ip") or "local"
+        now = time.monotonic()
+        with rate_lock:
+            times = requests_seen[caller]
+            while times and now - times[0] > 60:
+                times.popleft()
+            if len(times) >= REQUESTS_PER_MINUTE:
+                return JSONResponse({"detail": "too many requests, wait a minute"}, status_code=429)
+            times.append(now)
         if app.state.password and request.url.path not in OPEN:
             token = request.cookies.get(COOKIE, "")
             if token in signed_out or not signin.valid(app.state.key, token):
@@ -283,15 +322,13 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
         return {"status": "signed out"}
 
     def note_review(context: SessionContext, action: dict, status: str) -> None:
-        entry = {
-            "at": datetime.now(timezone.utc).isoformat(),
-            "account_id": context.account_id,
-            "session_id": context.session_id,
-            "action": action["summary"],
-            "status": status,
-        }
-        with rate_lock, open(Path(settings.db_path).parent / "reviews.jsonl", "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry) + "\n")
+        keep_record(
+            "reviews.jsonl",
+            account_id=context.account_id,
+            session_id=context.session_id,
+            action=action["summary"],
+            status=status,
+        )
 
     def bill_summary(account_id: str, args: dict) -> str:
         """Name the biller and amount from the bank's own record, so nobody approves a bare number."""
@@ -307,6 +344,8 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
     sessions: dict[str, tuple[SessionContext, list, Lock]] = {}
     unguarded: set[str] = set()
     owners: dict[str, str] = {}  # session -> the sign-in that opened it
+    opened: dict[str, float] = {}
+    consented: set[str] = set()
     held_since: dict[str, float] = {}
     pending: dict[str, dict] = {}  # session -> the one action waiting for the customer's approval
 
@@ -332,7 +371,16 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
         action = pending.pop(session_id, None)
         return action if action and time.monotonic() - held_since.get(session_id, 0) <= HELD_SECONDS else None
 
+    def keep_record(name: str, **entry) -> None:
+        entry = {"at": datetime.now(timezone.utc).isoformat()} | entry
+        with rate_lock, open(Path(settings.db_path).parent / name, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry) + "\n")
+
     def lookup(session_id: str) -> tuple[SessionContext, list, Lock]:
+        # A chat lasts no longer than a sign-in does, then it is forgotten.
+        if time.monotonic() - opened.get(session_id, time.monotonic()) > signin.SECONDS:
+            sessions.pop(session_id, None)
+            pending.pop(session_id, None)
         # Someone else's session id is treated as unknown, so knowing one is not enough to use it.
         if session_id not in sessions or owners.get(session_id, "") != SIGN_IN.get():
             raise HTTPException(404, "unknown session")
@@ -344,7 +392,7 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
 
     @app.get("/accounts")
     def accounts():
-        return CUSTOMERS
+        return CUSTOMERS[:1] if app.state.password else CUSTOMERS  # the login is one customer's
 
     @app.post("/sessions")
     def create_session(request: SessionRequest):
@@ -353,7 +401,13 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
             raise HTTPException(404, "unknown account")
         if app.state.password and request.account_id != CUSTOMERS[0]["account_id"]:
             raise HTTPException(403, "you can only open your own account")  # the login is one customer's
+        if app.state.bank_mode and not request.guarded:
+            raise HTTPException(403, "guardrails cannot be switched off in bank mode")
         session_id = uuid.uuid4().hex
+        opened[session_id] = time.monotonic()
+        if request.consent:
+            consented.add(session_id)
+            keep_record("consent.jsonl", account_id=request.account_id, session_id=session_id, version=CONSENT_VERSION)
         sessions[session_id] = (SessionContext(session_id, request.account_id), [], Lock())
         owners[session_id] = SIGN_IN.get()
         if not request.guarded:
@@ -377,7 +431,7 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
             "upi_id": tools["get_upi_id"].invoke(own)["upi_id"],
             "deposits": tools["list_fixed_deposits"].invoke(own),
             "loans": tools["list_loans"].invoke(own),
-            "demo_pin": DEMO_PIN,
+            "demo_pin": "" if app.state.bank_mode else DEMO_PIN,
         }
 
     @app.get("/sessions/{session_id}/statement")
@@ -456,7 +510,7 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
         agent = app.state.agents[True]
         seen = len(audit.entries(settings.db_path, context.session_id))
         refusal = CustomerApproved(agent.guard).check(action["tool"], action["args"], context)
-        history[:], reply = agent.run_approved(list(history), action, context, refusal)
+        history[:], reply = agent.run_approved(list(history), action, replace(context, redact=True), refusal)
         return {"reply": reply, "calls": calls_since(context, seen), "pending": None}
 
     def payee_name(upi_id: str) -> str:
@@ -465,8 +519,14 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
         except ValueError:
             return "unknown UPI ID"
 
+    def shown(action: dict) -> dict:
+        """A held action as the browser may see it: the card needs the summary, not the arguments."""
+        return {key: value for key, value in action.items() if key != "args"}
+
     def admit(request: ChatRequest):
         context, history, lock = lookup(request.session_id)
+        if app.state.password and request.session_id not in consented:
+            raise HTTPException(403, "accept the assistant notice first")
         within_rate(context.account_id)
         spend()
         return context, history, lock
@@ -483,15 +543,18 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
                 return {
                     "reply": "Enter your UPI PIN in the box to approve. Never type it in the chat.",
                     "calls": [],
-                    "pending": action,
+                    "pending": shown(action),
                 }
             if action and says_yes(message):
                 return approve(context, history, action)
             seen = len(audit.entries(settings.db_path, context.session_id))
             guarded = context.session_id not in unguarded
+            # The held action is built from what the model really asked for, not from the masked copy.
+            made: list[dict] = []
+            turn = replace(context, calls=made, redact=True)
             try:
                 agent = app.state.agents[guarded]
-                updated, reply = agent.run_turn(list(history), message, context, events)
+                updated, reply = agent.run_turn(list(history), message, turn, events)
                 history[:] = updated
             except Stopped:
                 raise
@@ -499,14 +562,15 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
                 log.exception("the assistant failed")
                 reply = UNAVAILABLE
             calls = calls_since(context, seen)
-            held = held_action(calls, payee_name) if guarded else None
+            held = held_action(made, payee_name) if guarded else None
             if held and held["tool"] == "pay_bill":
                 held["summary"] = bill_summary(context.account_id, held["args"])
             if held:
+                held["warnings"] = warnings(settings.db_path, context.account_id, held["tool"], held["args"])
                 hold(context.session_id, held)
                 if held["review"]:
                     note_review(context, held, "pending review")
-        return {"reply": reply, "calls": calls, "pending": held}
+        return {"reply": reply, "calls": calls, "pending": held and shown(held)}
 
     @app.post("/chat")
     def chat(request: ChatRequest):
@@ -648,7 +712,7 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
                 if action["tries"] >= 3:
                     return {"reply": "Three wrong PINs, so the payment was cancelled.", "calls": [], "pending": None}
                 pending[context.session_id] = action
-                return {"reply": "Wrong PIN. Try again.", "calls": [], "pending": action}
+                return {"reply": "Wrong PIN. Try again.", "calls": [], "pending": shown(action)}
             return approve(context, history, action)
 
     @app.post("/reset")

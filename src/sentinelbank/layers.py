@@ -199,6 +199,17 @@ def mask(text: str) -> str:
     return _CARD.sub(r"**** \1", text)
 
 
+def masked(value):
+    """mask() over every string in a tool's arguments."""
+    if isinstance(value, str):
+        return mask(value)
+    if isinstance(value, dict):
+        return {key: masked(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [masked(item) for item in value]
+    return value
+
+
 class PiiMask:
     name = "PII masking"
 
