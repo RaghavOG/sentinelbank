@@ -150,7 +150,21 @@ With `SENTINEL_ROUTING=on`, a small model scores each request and the assistant 
 cheapest of three tiers (`SMALL_MODEL`, `AGENT_MODEL`, `FRONTIER_MODEL`; any may be written
 `provider:model`). A weak answer is retried one tier up, but never after a change or a refusal.
 `python -m sentinelbank.evals.routing` compares it with always using the frontier model on 102
-requests and fills the **Costs** page; `--estimate` prints the expected price first. **Not yet measured.**
+requests and fills the **Costs** page; `--estimate` prints the expected price first.
+
+One run of 102 requests (January 2027), guards off in both:
+
+| | `gpt-4.1` only | Routed |
+| --- | --- | --- |
+| Cost | $0.616 | $0.218 (64.6% less) |
+| Correct | 93.1% | 87.3% |
+| Average time | 2.9 s | 4.5 s |
+
+Routed sent 38 requests to `gpt-oss-20b`, 37 to `gpt-4o-mini` and 27 to `gpt-4.1`. It saves money but
+loses about six points of accuracy, more than the 2 to 3 aimed for, and is slower. Most of the extra
+misses were on the mid tier, and no answer was retried: a confident wrong answer does not look weak.
+The run used OpenRouter list prices for the small model. The retry check was fixed for curly
+apostrophes after this run. Routing stays off by default.
 
 ### Tracing
 

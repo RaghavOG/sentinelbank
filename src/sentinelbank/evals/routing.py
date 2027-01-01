@@ -98,6 +98,8 @@ def compare(cases, tiers, workdir: Path, workers: int = 4) -> dict:
         else None,
         "escalation_percent": round(100 * sum(bool(r["escalated"]) for r in small) / len(small), 1) if small else None,
         "tiers": {TIER_NAMES[t]: sum(r["tier"] == t for r in both[1]) for t in TIER_NAMES},
+        # Above zero means the small model is not answering, and those requests all went to the mid tier.
+        "classifier_failures": sum(r.get("reason") == "classifier failed" for r in both[1]),
         "results": {"baseline": baseline, "routed": routed},
     }
 
@@ -127,7 +129,15 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         report = compare(cases, build_tiers(settings, max_retries=8), Path(tmp), args.workers)
     Path(OUT).write_text(json.dumps(report, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-    for key in ("compared", "baseline", "routed", "saving_percent", "escalation_percent", "tiers"):
+    for key in (
+        "compared",
+        "baseline",
+        "routed",
+        "saving_percent",
+        "escalation_percent",
+        "tiers",
+        "classifier_failures",
+    ):
         print(f"{key:20} {report[key]}")
     print(f"Saved {OUT}")
 
