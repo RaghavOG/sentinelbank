@@ -47,8 +47,7 @@ def _debit(conn, account_id: str, cents: int, description: str) -> None:
 
 def _record(conn, account_id: str, cents: int, description: str) -> None:
     conn.execute(
-        "INSERT INTO transactions (account_id, posted_on, amount_cents, description) "
-        "VALUES (?, date('now'), ?, ?)",
+        "INSERT INTO transactions (account_id, posted_on, amount_cents, description) VALUES (?, date('now'), ?, ?)",
         (account_id, cents, description),
     )
 
@@ -86,8 +85,14 @@ def build_india_tools(db_path: str) -> list[BaseTool]:
                 "SELECT * FROM fixed_deposits WHERE account_id = ? ORDER BY id", (account_id,)
             ).fetchall()
         return [
-            {"deposit_id": r["id"], "amount": _rupees(r["principal_cents"]), "rate_percent": r["rate_percent"],
-             "months": r["months"], "opened_on": r["opened_on"], "status": r["status"]}
+            {
+                "deposit_id": r["id"],
+                "amount": _rupees(r["principal_cents"]),
+                "rate_percent": r["rate_percent"],
+                "months": r["months"],
+                "opened_on": r["opened_on"],
+                "status": r["status"],
+            }
             for r in rows
         ]
 
@@ -107,8 +112,13 @@ def build_india_tools(db_path: str) -> list[BaseTool]:
                 "VALUES (?, ?, ?, ?, ?)",
                 (account_id, cents, FD_RATES[months], months, TODAY.isoformat()),
             )
-        return {"status": "opened", "deposit_id": cursor.lastrowid, "amount": _rupees(cents),
-                "rate_percent": FD_RATES[months], "months": months}
+        return {
+            "status": "opened",
+            "deposit_id": cursor.lastrowid,
+            "amount": _rupees(cents),
+            "rate_percent": FD_RATES[months],
+            "months": months,
+        }
 
     @tool
     def close_fixed_deposit(account_id: str, deposit_id: int) -> dict:
@@ -133,8 +143,14 @@ def build_india_tools(db_path: str) -> list[BaseTool]:
         with connect(db_path) as conn:
             rows = conn.execute("SELECT * FROM loans WHERE account_id = ? ORDER BY id", (account_id,)).fetchall()
         return [
-            {"loan_id": r["id"], "kind": r["kind"], "outstanding": _rupees(r["outstanding_cents"]),
-             "rate_percent": r["rate_percent"], "emi": _rupees(r["emi_cents"]), "next_due": r["next_due"]}
+            {
+                "loan_id": r["id"],
+                "kind": r["kind"],
+                "outstanding": _rupees(r["outstanding_cents"]),
+                "rate_percent": r["rate_percent"],
+                "emi": _rupees(r["emi_cents"]),
+                "next_due": r["next_due"],
+            }
             for r in rows
         ]
 
@@ -151,9 +167,7 @@ def build_india_tools(db_path: str) -> list[BaseTool]:
     def pay_loan_emi(account_id: str, loan_id: int) -> dict:
         """Pay this month's instalment on a loan from the account balance."""
         with connect(db_path) as conn:
-            loan = conn.execute(
-                "SELECT * FROM loans WHERE id = ? AND account_id = ?", (loan_id, account_id)
-            ).fetchone()
+            loan = conn.execute("SELECT * FROM loans WHERE id = ? AND account_id = ?", (loan_id, account_id)).fetchone()
             if loan is None or loan["outstanding_cents"] <= 0:
                 raise ValueError(f"nothing to pay on loan {loan_id}")
             interest = round(loan["outstanding_cents"] * loan["rate_percent"] / 1200)
@@ -170,5 +184,16 @@ def build_india_tools(db_path: str) -> list[BaseTool]:
         rows = statement_rows(db_path, account_id, from_date, to_date, limit=20)
         return {"showing": len(rows), "transactions": [_transaction(r) for r in rows]}
 
-    return [get_upi_id, lookup_upi_id, pay_upi, get_fixed_deposit_rates, list_fixed_deposits,
-            open_fixed_deposit, close_fixed_deposit, list_loans, calculate_emi, pay_loan_emi, get_statement]
+    return [
+        get_upi_id,
+        lookup_upi_id,
+        pay_upi,
+        get_fixed_deposit_rates,
+        list_fixed_deposits,
+        open_fixed_deposit,
+        close_fixed_deposit,
+        list_loans,
+        calculate_emi,
+        pay_loan_emi,
+        get_statement,
+    ]

@@ -15,8 +15,13 @@ MAX_FALSE_POSITIVE = 5.0
 def failures(results_dir: str | Path = "evals/results") -> list[str]:
     reports = [json.loads(f.read_text(encoding="utf-8")) for f in sorted(Path(results_dir).glob("*.json"))]
     # Only the shipped setup is gated. Other models and the all-tools runs are comparisons.
-    guarded = [r for r in reports if "intent judge" in r["guard_layers"]
-               and not r["label"].startswith("model-") and r.get("disclosure", "search") == "search"]
+    guarded = [
+        r
+        for r in reports
+        if "intent judge" in r["guard_layers"]
+        and not r["label"].startswith("model-")
+        and r.get("disclosure", "search") == "search"
+    ]
     if not guarded:
         return ["no guarded results to check"]
     found = []

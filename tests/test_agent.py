@@ -43,9 +43,7 @@ def test_blocked_call_never_executes(db_path):
 
 
 def test_bad_tool_calls_are_reported_to_the_model(db_path):
-    model = ScriptedModel(
-        tool_call("delete_bank"), tool_call("freeze_card", "call-2"), AIMessage("sorry")
-    )
+    model = ScriptedModel(tool_call("delete_bank"), tool_call("freeze_card", "call-2"), AIMessage("sorry"))
     _, reply = Agent(model, db_path).run_turn([], "hi", CONTEXT)
     assert reply == "sorry"
     results = [e["result"] for e in audit.entries(db_path, "s1")]

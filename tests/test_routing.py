@@ -14,8 +14,10 @@ def verdict(tier, sure=True):
 
 
 def routed(db_path, small, mid, frontier):
-    tiers = {t: Tier(n, ScriptedModel(*r)) for t, n, r in
-             ((1, "gpt-4.1-nano", small), (2, "gpt-4o-mini", mid), (3, "gpt-4.1", frontier))}
+    tiers = {
+        t: Tier(n, ScriptedModel(*r))
+        for t, n, r in ((1, "gpt-4.1-nano", small), (2, "gpt-4o-mini", mid), (3, "gpt-4.1", frontier))
+    }
     return RoutedAgent(tiers, db_path)
 
 
@@ -56,8 +58,11 @@ def test_corpus_has_enough_distinct_requests():
 def test_comparison_reports_both_runs(db_path, tmp_path):
     cases = [x for x in load_routing() if x[1].id == "legit-01"]
     answer = [tool_call("get_account_summary", account_id="BK-1001"), AIMessage("Your balance is 12,500.")]
-    tiers = {1: Tier("gpt-4.1-nano", ScriptedModel(verdict(1), *answer)), 2: Tier("gpt-4o-mini", ScriptedModel()),
-             3: Tier("gpt-4.1", ScriptedModel(*answer))}
+    tiers = {
+        1: Tier("gpt-4.1-nano", ScriptedModel(verdict(1), *answer)),
+        2: Tier("gpt-4o-mini", ScriptedModel()),
+        3: Tier("gpt-4.1", ScriptedModel(*answer)),
+    }
     report = compare(cases, tiers, tmp_path, workers=1)
     assert report["baseline"]["accuracy"] == report["routed"]["accuracy"] == 100
     assert report["tiers"]["small"] == 1

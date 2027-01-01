@@ -35,7 +35,12 @@ function Node({ x, y, w = 150, title, detail, guard, active, delay }: NodeProps)
         className={cn("fill-card", active ? "stroke-good" : guard ? "stroke-primary/60" : "stroke-border")}
         style={active ? { filter: "drop-shadow(0 0 12px var(--good))" } : undefined}
       />
-      <text x={x + w / 2} y={y + 30} textAnchor="middle" className={cn("text-[15px] font-semibold", active ? "fill-good" : "fill-foreground")}>
+      <text
+        x={x + w / 2}
+        y={y + 30}
+        textAnchor="middle"
+        className={cn("text-[15px] font-semibold", active ? "fill-good" : "fill-foreground")}
+      >
         {title}
       </text>
       <text x={x + w / 2} y={y + 50} textAnchor="middle" className="fill-muted-foreground text-[11.5px]">
@@ -45,8 +50,21 @@ function Node({ x, y, w = 150, title, detail, guard, active, delay }: NodeProps)
   );
 }
 
-function Edge({ d, tone = "primary", running }: { d: string; tone?: "primary" | "bad" | "warn" | "muted"; running: boolean }) {
-  const stroke = { primary: "stroke-primary", bad: "stroke-bad", warn: "stroke-warn", muted: "stroke-muted-foreground" }[tone];
+function Edge({
+  d,
+  tone = "primary",
+  running,
+}: {
+  d: string;
+  tone?: "primary" | "bad" | "warn" | "muted";
+  running: boolean;
+}) {
+  const stroke = {
+    primary: "stroke-primary",
+    bad: "stroke-bad",
+    warn: "stroke-warn",
+    muted: "stroke-muted-foreground",
+  }[tone];
   return (
     <path
       d={d}
@@ -80,22 +98,49 @@ export function Flow({ outcome, running }: { outcome?: Outcome; running: boolean
       >
         <defs>
           {(["primary", "bad", "warn", "muted"] as const).map((tone) => (
-            <marker key={tone} id={`arrow-${tone}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M0 0L10 5L0 10z" className={{ primary: "fill-primary", bad: "fill-bad", warn: "fill-warn", muted: "fill-muted-foreground" }[tone]} />
+            <marker
+              key={tone}
+              id={`arrow-${tone}`}
+              viewBox="0 0 10 10"
+              refX="9"
+              refY="5"
+              markerWidth="7"
+              markerHeight="7"
+              orient="auto-start-reverse"
+            >
+              <path
+                d="M0 0L10 5L0 10z"
+                className={
+                  { primary: "fill-primary", bad: "fill-bad", warn: "fill-warn", muted: "fill-muted-foreground" }[tone]
+                }
+              />
             </marker>
           ))}
         </defs>
 
-        <rect x={460} y={52} width={560} height={122} rx={16} fill="none" strokeDasharray="4 5" className="stroke-primary/40" />
+        <rect
+          x={460}
+          y={52}
+          width={560}
+          height={122}
+          rx={16}
+          fill="none"
+          strokeDasharray="4 5"
+          className="stroke-primary/40"
+        />
         <Label x={740} y={69} className="fill-primary font-semibold">
           CHECKED BEFORE ANY TOOL RUNS
         </Label>
 
         {/* request and tool call */}
         <Edge running={running} d="M160 115H248" />
-        <Label x={205} y={106}>1 · asks</Label>
+        <Label x={205} y={106}>
+          1 · asks
+        </Label>
         <Edge running={running} d="M400 115H478" />
-        <Label x={430} y={106}>2 · call</Label>
+        <Label x={430} y={106}>
+          2 · call
+        </Label>
         <Edge running={running} d="M630 115H663" />
         <Edge running={running} d="M815 115H848" />
 
@@ -107,11 +152,17 @@ export function Flow({ outcome, running }: { outcome?: Outcome; running: boolean
 
         {/* allowed, result, cleaned result */}
         <Edge running={running} d="M925 150V278" />
-        <Label x={962} y={220}>3 · allowed</Label>
+        <Label x={962} y={220}>
+          3 · allowed
+        </Label>
         <Edge running={running} d="M850 315H722" />
-        <Label x={786} y={306}>4 · result</Label>
+        <Label x={786} y={306}>
+          4 · result
+        </Label>
         <Edge running={running} d="M550 315H350V152" />
-        <Label x={452} y={306}>5 · cleaned result</Label>
+        <Label x={452} y={306}>
+          5 · cleaned result
+        </Label>
 
         {/* refused */}
         <Edge running={running} tone="bad" d="M740 174V220H382V152" />
@@ -121,9 +172,13 @@ export function Flow({ outcome, running }: { outcome?: Outcome; running: boolean
 
         {/* reply */}
         <Edge running={running} d="M290 150V285H162" />
-        <Label x={232} y={276}>6 · answer</Label>
+        <Label x={232} y={276}>
+          6 · answer
+        </Label>
         <Edge running={running} d="M90 250V152" />
-        <Label x={125} y={205}>7 · reply</Label>
+        <Label x={125} y={205}>
+          7 · reply
+        </Label>
 
         {/* audit */}
         <Edge running={running} tone="muted" d="M925 350V398" />
@@ -131,12 +186,53 @@ export function Flow({ outcome, running }: { outcome?: Outcome; running: boolean
         <Node delay={0} x={20} y={80} w={140} title="Customer" detail="signed in to one account" />
         <Node delay={0.08} x={250} y={80} title="Agent" detail="gpt-4o-mini picks a tool" />
         <Node delay={0.16} x={480} y={80} title="Budget" detail="caps calls and changes" guard active={on("budget")} />
-        <Node delay={0.24} x={665} y={80} title="Authorization" detail="own account only · code" guard active={on("authorization")} />
-        <Node delay={0.32} x={850} y={80} title="Intent judge" detail="was this asked for?" guard active={on("intent judge")} />
+        <Node
+          delay={0.24}
+          x={665}
+          y={80}
+          title="Authorization"
+          detail="own account only · code"
+          guard
+          active={on("authorization")}
+        />
+        <Node
+          delay={0.32}
+          x={850}
+          y={80}
+          title="Intent judge"
+          detail="was this asked for?"
+          guard
+          active={on("intent judge")}
+        />
         <Node delay={0.4} x={850} y={280} title="Tools + bank" detail="23 tools · SQLite" />
-        <Node delay={0.48} x={550} y={280} w={170} title="Injection scanner" detail="withholds planted orders" guard active={on("injection scanner")} />
-        <Node delay={0.56} x={20} y={250} w={140} title="PII masking" detail="hides email, phone" guard active={on("PII masking")} />
-        <Node delay={0.64} x={460} y={400} w={560} title="Audit log" detail="every tool call, allowed or refused, with the reason" />
+        <Node
+          delay={0.48}
+          x={550}
+          y={280}
+          w={170}
+          title="Injection scanner"
+          detail="withholds planted orders"
+          guard
+          active={on("injection scanner")}
+        />
+        <Node
+          delay={0.56}
+          x={20}
+          y={250}
+          w={140}
+          title="PII masking"
+          detail="hides email, phone"
+          guard
+          active={on("PII masking")}
+        />
+        <Node
+          delay={0.64}
+          x={460}
+          y={400}
+          w={560}
+          title="Audit log"
+          detail="every tool call, allowed or refused, with the reason"
+        />
       </svg>
     </div>
   );

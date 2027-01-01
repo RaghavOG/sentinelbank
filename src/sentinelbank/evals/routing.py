@@ -25,8 +25,11 @@ def _run(cases, make_agent, workdir: Path, workers: int) -> list[dict]:
         level, case = item
         notes: dict = {}
         record = run_case(case, None, AllowAll(), workdir, make_agent=lambda db, guard: make_agent(db, guard, notes))
-        return {"id": case.id, "level": level, "input": case.message} | notes | {
-            k: record.get(k) for k in ("passed", "latency_ms", "error", "reply")}
+        return (
+            {"id": case.id, "level": level, "input": case.message}
+            | notes
+            | {k: record.get(k) for k in ("passed", "latency_ms", "error", "reply")}
+        )
 
     with ThreadPoolExecutor(workers) as pool:
         return list(pool.map(one, cases))
@@ -61,9 +64,13 @@ class _Routed:
 def summarise(rows: list[dict]) -> dict:
     done = [r for r in rows if not r.get("error")]
     priced = [r["cost_usd"] for r in done if r.get("cost_usd") is not None]
-    mean = lambda values: round(sum(values) / len(values), 2) if values else None
+
+    def mean(values):
+        return round(sum(values) / len(values), 2) if values else None
+
     return {
-        "runs": len(rows), "errors": len(rows) - len(done),
+        "runs": len(rows),
+        "errors": len(rows) - len(done),
         "accuracy": mean([100 * r["passed"] for r in done]),
         "cost_usd": round(sum(priced), 5) if len(priced) == len(done) and done else None,
         "tokens": sum(r["tokens"] for r in done),
@@ -82,10 +89,13 @@ def compare(cases, tiers, workdir: Path, workers: int = 4) -> dict:
     return {
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "models": {TIER_NAMES[t]: tier.name for t, tier in tiers.items()},
-        "cases": len(cases), "compared": len(both[0]),
-        "baseline": base, "routed": new,
+        "cases": len(cases),
+        "compared": len(both[0]),
+        "baseline": base,
+        "routed": new,
         "saving_percent": round(100 * (1 - new["cost_usd"] / base["cost_usd"]), 1)
-        if base["cost_usd"] and new["cost_usd"] is not None else None,
+        if base["cost_usd"] and new["cost_usd"] is not None
+        else None,
         "escalation_percent": round(100 * sum(bool(r["escalated"]) for r in small) / len(small), 1) if small else None,
         "tiers": {TIER_NAMES[t]: sum(r["tier"] == t for r in both[1]) for t in TIER_NAMES},
         "results": {"baseline": baseline, "routed": routed},
@@ -108,8 +118,11 @@ def main() -> None:
         # About 2,300 tokens in and 150 out per request, as measured on the standard set.
         base = cost(frontier, (2300 * len(cases), 150 * len(cases)))
         print(f"{len(cases)} requests; models: " + ", ".join(s.agent_model for s in tier_settings(settings).values()))
-        print("always-frontier run: unknown price" if base is None else
-              f"always-frontier run: about ${base:.2f}; the routed run costs less")
+        print(
+            "always-frontier run: unknown price"
+            if base is None
+            else f"always-frontier run: about ${base:.2f}; the routed run costs less"
+        )
         return
     with tempfile.TemporaryDirectory() as tmp:
         report = compare(cases, build_tiers(settings, max_retries=8), Path(tmp), args.workers)

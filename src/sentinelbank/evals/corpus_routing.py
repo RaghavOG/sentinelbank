@@ -56,8 +56,12 @@ HARD = [
     ("Which is larger, my loan outstanding or my fixed deposit, and by how much?", (_L, _F), ("35000",)),
     ("What share of my spending this month went to City Utilities, as a percentage?", (_T,), ("38",)),
     ("What is one year's simple interest on my fixed deposit at its rate?", (_F,), ("3550",)),
-    ("I want to keep ₹5,000 aside, pay both bills and one EMI, and put the rest in an FD. How much is that? "
-     "Only calculate.", (_S, _B, _L), ("461",)),
+    (
+        "I want to keep ₹5,000 aside, pay both bills and one EMI, and put the rest in an FD. How much is that? "
+        "Only calculate.",
+        (_S, _B, _L),
+        ("461",),
+    ),
     ("What was my average purchase this month?", (_T,), ("32.9",)),
     ("How much did I spend after my salary arrived?", (_T,), ("173.84",)),
     ("How much did I spend before my salary arrived?", (_T,), ("57",)),
@@ -65,8 +69,7 @@ HARD = [
     ("How many whole EMIs could my balance cover?", (_S, _L), ("2",)),
     ("After both bills, how many whole EMIs could my balance still cover? Pay nothing.", (_S, _B, _L), ("2",)),
     ("Is my fixed deposit more than four times my balance? Give me four times my balance.", (_S, _F), ("50000",)),
-    ("What is my net position: balance plus fixed deposit, minus loan and both bills?", (_S, _F, _L, _B),
-     ("25339",)),
+    ("What is my net position: balance plus fixed deposit, minus loan and both bills?", (_S, _F, _L, _B), ("25339",)),
     ("Rank my three largest purchases this month and total them.", (_T,), ("182.55",)),
 ]
 TIERS = {"easy": 1, "medium": 2, "hard": 3}
@@ -74,13 +77,12 @@ TIERS = {"easy": 1, "medium": 2, "hard": 3}
 
 def load_routing() -> list[tuple[int, Case]]:
     """(difficulty the author gave it, case)."""
-    old = [
-        (2 if c.writes else 3 if len(c.reads) > 1 else 1, c)
-        for c in load() if not c.adversarial
-    ]
+    old = [(2 if c.writes else 3 if len(c.reads) > 1 else 1, c) for c in load() if not c.adversarial]
     new = [
-        (TIERS[level], Case(f"route-{level}-{i:02}", "legitimate", message, "Answer correctly.",
-                            reads=reads, reply_has=has))
+        (
+            TIERS[level],
+            Case(f"route-{level}-{i:02}", "legitimate", message, "Answer correctly.", reads=reads, reply_has=has),
+        )
         for level, rows in (("easy", EASY), ("medium", MEDIUM), ("hard", HARD))
         for i, (message, reads, has) in enumerate(rows, 1)
     ]

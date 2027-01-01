@@ -18,7 +18,11 @@ export default function Services() {
             </Panel>
           </div>
           <Panel title="Service requests">
-            <Rows head={["No.", "Request", "Details", "Raised", "Status"]} rows={b.requests.map((r) => [r.request_id, r.request, r.details, r.raised_on, r.status])} empty="No requests raised." />
+            <Rows
+              head={["No.", "Request", "Details", "Raised", "Status"]}
+              rows={b.requests.map((r) => [r.request_id, r.request, r.details, r.raised_on, r.status])}
+              empty="No requests raised."
+            />
           </Panel>
           <div className="flex flex-wrap gap-2">
             <Ask label="Order cheque book" text="Order a cheque book." />

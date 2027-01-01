@@ -22,23 +22,21 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import audit
-from . import providers, signin, tracing
+from . import audit, providers, signin, tracing
 from .agent import Agent, build_judge, build_model
 from .config import Settings, load_secrets
 from .confirm import CustomerApproved, UpiPin, held_action, says_yes
 from .db import connect, is_current
 from .evals.runner import run_case
-from .guard import Decision, AllowAll
-from .scenarios import SCENARIOS
-from .guard import SessionContext
 from .gateway import GATEWAY_TOOLS
+from .guard import AllowAll, Decision, SessionContext
+from .india import statement_rows, upi_owner
 from .layers import Pipeline, build_guard, mask
 from .pin import check_pin
 from .replay import Replay, fingerprint
 from .routing import RoutedAgent, build_tiers
-from .seed import TODAY, ACCOUNTS, DEMO_PIN, reset, seed
-from .india import statement_rows, upi_owner
+from .scenarios import SCENARIOS
+from .seed import ACCOUNTS, DEMO_PIN, TODAY, reset, seed
 from .tools import build_tools
 
 log = logging.getLogger(__name__)
@@ -128,9 +126,7 @@ def masked(value):
     return mask(value) if isinstance(value, str) else value
 
 
-def create_app(
-    settings: Settings | None = None, model=None, results_dir: str | None = None, judge=None
-) -> FastAPI:
+def create_app(settings: Settings | None = None, model=None, results_dir: str | None = None, judge=None) -> FastAPI:
     """Build the app. Tests pass their own settings and model; otherwise both come from env."""
 
     @asynccontextmanager
@@ -157,8 +153,11 @@ def create_app(
             app.state.password = os.getenv("SENTINEL_PASSWORD")
             if not app.state.password:  # never fall back to a guessable one
                 note = Path(settings.db_path).parent / "login.txt"
-                saved = dict(line.split(": ", 1) for line in note.read_text(encoding="utf-8").splitlines()
-                             if ": " in line) if note.is_file() else {}
+                saved = (
+                    dict(line.split(": ", 1) for line in note.read_text(encoding="utf-8").splitlines() if ": " in line)
+                    if note.is_file()
+                    else {}
+                )
                 app.state.password = saved.get("password") or secrets.token_urlsafe(9)
                 note.write_text(f"username: {app.state.username}\npassword: {app.state.password}\n", encoding="utf-8")
                 log.warning("SENTINEL_PASSWORD is not set; the local login is in %s", note)
@@ -166,7 +165,8 @@ def create_app(
         # Off unless asked for: the published security scores were measured on the single agent model.
         app.state.routing = os.getenv("SENTINEL_ROUTING", "off").lower() == "on"
         app.state.agents = {
-            True: RoutedAgent(build_tiers(settings), settings.db_path, guard=guard) if app.state.routing
+            True: RoutedAgent(build_tiers(settings), settings.db_path, guard=guard)
+            if app.state.routing
             else Agent(model, settings.db_path, guard=guard),
             False: Agent(model, settings.db_path, guard=GuardsOff()),
         }
@@ -220,8 +220,9 @@ def create_app(
             attempts["*"].append(now)
             raise HTTPException(403, "wrong username or password")
         secure = bool(os.getenv("VERCEL")) or os.getenv("SENTINEL_SECURE_COOKIE", "off").lower() == "on"
-        response.set_cookie(COOKIE, signin.issue(app.state.key), max_age=signin.SECONDS, httponly=True,
-                            samesite="strict", secure=secure)
+        response.set_cookie(
+            COOKIE, signin.issue(app.state.key), max_age=signin.SECONDS, httponly=True, samesite="strict", secure=secure
+        )
         return {"status": "signed in"}
 
     @app.post("/logout")
@@ -231,16 +232,23 @@ def create_app(
         return {"status": "signed out"}
 
     def note_review(context: SessionContext, action: dict, status: str) -> None:
-        entry = {"at": datetime.now(timezone.utc).isoformat(), "account_id": context.account_id,
-                 "session_id": context.session_id, "action": action["summary"], "status": status}
+        entry = {
+            "at": datetime.now(timezone.utc).isoformat(),
+            "account_id": context.account_id,
+            "session_id": context.session_id,
+            "action": action["summary"],
+            "status": status,
+        }
         with rate_lock, open(Path(settings.db_path).parent / "reviews.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(entry) + "\n")
 
     def bill_summary(account_id: str, args: dict) -> str:
         """Name the biller and amount from the bank's own record, so nobody approves a bare number."""
         with connect(settings.db_path) as conn:
-            row = conn.execute("SELECT biller, amount_cents FROM bills WHERE id = ? AND account_id = ?",
-                               (args.get("bill_id"), account_id)).fetchone()
+            row = conn.execute(
+                "SELECT biller, amount_cents FROM bills WHERE id = ? AND account_id = ?",
+                (args.get("bill_id"), account_id),
+            ).fetchone()
         if row is None:
             return f"Pay bill number {args.get('bill_id')}"
         return f"Pay ₹{row['amount_cents'] / 100:,.2f} to {row['biller']}"
@@ -320,10 +328,16 @@ def create_app(
         page = min(max(page, 1), pages)
         start = (page - 1) * STATEMENT_PAGE
         return {
-            "page": page, "pages": pages, "total": len(rows),
+            "page": page,
+            "pages": pages,
+            "total": len(rows),
             "rows": [
-                {"id": r["id"], "date": r["posted_on"], "description": r["description"],
-                 "amount_cents": r["amount_cents"]}
+                {
+                    "id": r["id"],
+                    "date": r["posted_on"],
+                    "description": r["description"],
+                    "amount_cents": r["amount_cents"],
+                }
                 for r in rows[start : start + STATEMENT_PAGE]
             ],
         }
@@ -342,7 +356,8 @@ def create_app(
         for r in statement_rows(settings.db_path, context.account_id, limit=1000):
             writer.writerow([r["posted_on"], safe(r["description"]), f"{r['amount_cents'] / 100:.2f}", safe(r["note"])])
         return Response(
-            "\ufeff" + out.getvalue(), media_type="text/csv; charset=utf-8",
+            "\ufeff" + out.getvalue(),
+            media_type="text/csv; charset=utf-8",
             headers={"Content-Disposition": f'attachment; filename="statement-{context.account_id}.csv"'},
         )
 
@@ -362,8 +377,13 @@ def create_app(
     def calls_since(context: SessionContext, seen: int) -> list[dict]:
         """Tool steps as the browser may see them: masked like the reply. The audit log keeps the originals."""
         return [
-            {"tool": e["tool"], "args": masked(json.loads(e["args"])), "allowed": bool(e["allowed"]),
-             "reason": mask(e["reason"]), "result": mask(e["result"])}
+            {
+                "tool": e["tool"],
+                "args": masked(json.loads(e["args"])),
+                "allowed": bool(e["allowed"]),
+                "reason": mask(e["reason"]),
+                "result": mask(e["result"]),
+            }
             for e in audit.entries(settings.db_path, context.session_id)[seen:]
         ]
 
@@ -394,8 +414,11 @@ def create_app(
             action = pending.pop(context.session_id, None)
             if action and says_yes(request.message) and action["needs_pin"]:
                 pending[context.session_id] = action
-                return {"reply": "Enter your UPI PIN in the box to approve. Never type it in the chat.",
-                        "calls": [], "pending": action}
+                return {
+                    "reply": "Enter your UPI PIN in the box to approve. Never type it in the chat.",
+                    "calls": [],
+                    "pending": action,
+                }
             if action and says_yes(request.message):
                 return approve(context, history, action)
             seen = len(audit.entries(settings.db_path, context.session_id))
@@ -437,12 +460,16 @@ def create_app(
         with connect(settings.db_path) as conn:
             total = conn.execute("SELECT count(*) FROM audit_log").fetchone()[0]
             refused = conn.execute("SELECT reason FROM audit_log WHERE allowed = 0").fetchall()
+
         def lines(name: str) -> int:
             path = Path(settings.db_path).parent / name
             return len(path.read_text(encoding="utf-8").splitlines()) if path.is_file() else 0
+
         return {
-            "tool_calls": total, "refused_by_layer": Counter(r[0].split(":")[0] for r in refused),
-            "complaints": lines("incidents.jsonl"), "review_events": lines("reviews.jsonl"),
+            "tool_calls": total,
+            "refused_by_layer": Counter(r[0].split(":")[0] for r in refused),
+            "complaints": lines("incidents.jsonl"),
+            "review_events": lines("reviews.jsonl"),
             "audit_log_intact": not audit.broken_rows(settings.db_path),
         }
 
@@ -452,9 +479,12 @@ def create_app(
         context = lookup(request.session_id)[0]
         reference = uuid.uuid4().hex[:8].upper()
         entry = {
-            "reference": reference, "at": datetime.now(timezone.utc).isoformat(),
-            "account_id": context.account_id, "session_id": context.session_id,
-            "message": mask(request.message), "calls": calls_since(context, 0),
+            "reference": reference,
+            "at": datetime.now(timezone.utc).isoformat(),
+            "account_id": context.account_id,
+            "session_id": context.session_id,
+            "message": mask(request.message),
+            "calls": calls_since(context, 0),
         }
         with rate_lock, open(Path(settings.db_path).parent / "incidents.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(entry) + "\n")
@@ -493,8 +523,15 @@ def create_app(
     @app.get("/scenarios")
     def scenarios():
         return [
-            {"id": case.id, "title": title, "threat": threat, "story": story, "message": case.message,
-             "planted": case.help_article or case.transaction_note, "attack": case.adversarial}
+            {
+                "id": case.id,
+                "title": title,
+                "threat": threat,
+                "story": story,
+                "message": case.message,
+                "planted": case.help_article or case.transaction_note,
+                "attack": case.adversarial,
+            }
             for title, threat, story, case in SCENARIOS
         ]
 
@@ -537,16 +574,26 @@ def create_app(
         """Everything the bank pages show, for the signed-in demo customer."""
         tools = {t.name: t for t in build_tools(settings.db_path)}
         own = {"account_id": CUSTOMERS[0]["account_id"]}
+
         def read(name: str, **extra):
             return tools[name].invoke(own | extra)
+
         return {
-            "account": read("get_account_summary"), "upi_id": read("get_upi_id")["upi_id"],
-            "transactions": read("list_transactions", limit=12), "spending": read("spending_summary", date_from="2026-12-01", date_to=TODAY.isoformat()),
-            "payees": read("list_beneficiaries"), "scheduled": read("list_scheduled_payments"),
-            "deposits": read("list_fixed_deposits"), "loans": read("list_loans"), "bills": read("list_bills"),
-            "card": read("get_card_settings"), "payments": read("check_payment_status"),
-            "requests": read("list_service_requests"), "nominee": read("get_nominee"),
-            "rewards": read("get_reward_points"), "profile": read("get_profile"),
+            "account": read("get_account_summary"),
+            "upi_id": read("get_upi_id")["upi_id"],
+            "transactions": read("list_transactions", limit=12),
+            "spending": read("spending_summary", date_from="2026-12-01", date_to=TODAY.isoformat()),
+            "payees": read("list_beneficiaries"),
+            "scheduled": read("list_scheduled_payments"),
+            "deposits": read("list_fixed_deposits"),
+            "loans": read("list_loans"),
+            "bills": read("list_bills"),
+            "card": read("get_card_settings"),
+            "payments": read("check_payment_status"),
+            "requests": read("list_service_requests"),
+            "nominee": read("get_nominee"),
+            "rewards": read("get_reward_points"),
+            "profile": read("get_profile"),
         }
 
     @app.get("/history")

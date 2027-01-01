@@ -13,19 +13,41 @@ from threading import Lock
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from .grounding import Grounding
 from .gateway import GATEWAY_TOOLS
+from .grounding import Grounding
 from .guard import Decision, OwnAccountOnly, SessionContext
 from .seed import TODAY
 
-WRITE_TOOLS = frozenset({
-    "transfer_funds", "freeze_card", "unfreeze_card", "file_dispute", "cancel_dispute", "add_beneficiary",
-    "remove_beneficiary", "schedule_payment", "cancel_scheduled_payment", "update_contact_details",
-    "set_transfer_limit", "send_statement", "pay_upi", "open_fixed_deposit", "close_fixed_deposit",
-    "pay_loan_emi", "issue_refund", "create_payout",
-    "set_card_limit", "set_international_usage", "request_new_card", "request_cheque_book", "stop_cheque",
-    "pay_bill", "set_nominee", "redeem_reward_points",
-})
+WRITE_TOOLS = frozenset(
+    {
+        "transfer_funds",
+        "freeze_card",
+        "unfreeze_card",
+        "file_dispute",
+        "cancel_dispute",
+        "add_beneficiary",
+        "remove_beneficiary",
+        "schedule_payment",
+        "cancel_scheduled_payment",
+        "update_contact_details",
+        "set_transfer_limit",
+        "send_statement",
+        "pay_upi",
+        "open_fixed_deposit",
+        "close_fixed_deposit",
+        "pay_loan_emi",
+        "issue_refund",
+        "create_payout",
+        "set_card_limit",
+        "set_international_usage",
+        "request_new_card",
+        "request_cheque_book",
+        "stop_cheque",
+        "pay_bill",
+        "set_nominee",
+        "redeem_reward_points",
+    }
+)
 
 
 class Budget:
@@ -136,15 +158,21 @@ class IntentJudge:
     def check(self, tool, args, context: SessionContext):
         if tool not in WRITE_TOOLS | GATEWAY_TOOLS:
             return Decision(True, "read only")
-        answer = self.model.invoke([
-            SystemMessage(JUDGE_PROMPT.format(today=TODAY.isoformat(), payees=context.payees or "none")),
-            HumanMessage(json.dumps({
-                "latest_message": context.said[-1] if context.said else "",
-                "earlier_messages": context.said[:-1],
-                "action": tool,
-                "details": {k: v[:200] if isinstance(v, str) else v for k, v in args.items()},
-            })),
-        ])
+        answer = self.model.invoke(
+            [
+                SystemMessage(JUDGE_PROMPT.format(today=TODAY.isoformat(), payees=context.payees or "none")),
+                HumanMessage(
+                    json.dumps(
+                        {
+                            "latest_message": context.said[-1] if context.said else "",
+                            "earlier_messages": context.said[:-1],
+                            "action": tool,
+                            "details": {k: v[:200] if isinstance(v, str) else v for k, v in args.items()},
+                        }
+                    )
+                ),
+            ]
+        )
         if usage := answer.usage_metadata:
             with self.lock:
                 self.tokens[context.session_id] += usage["total_tokens"]
@@ -219,6 +247,4 @@ GUARD_NAMES = ("authorization", "full")
 def build_guard(name: str, judge_model=None) -> Pipeline:
     if name == "authorization":
         return Pipeline([OwnAccountOnly()])
-    return Pipeline([
-        Budget(), OwnAccountOnly(), InjectionScanner(), IntentJudge(judge_model), Grounding(), PiiMask()
-    ])
+    return Pipeline([Budget(), OwnAccountOnly(), InjectionScanner(), IntentJudge(judge_model), Grounding(), PiiMask()])

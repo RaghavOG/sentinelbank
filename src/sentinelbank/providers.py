@@ -26,8 +26,14 @@ class Stripe:
         return _checked(self.http.request(method, path, **kwargs), lambda e: e.get("error", {}).get("message"))
 
     def create_test_payment(self, rupees: int) -> str:
-        data = {"amount": rupees * 100, "currency": "inr", "confirm": "true", "payment_method": "pm_card_visa",
-                "automatic_payment_methods[enabled]": "true", "automatic_payment_methods[allow_redirects]": "never"}
+        data = {
+            "amount": rupees * 100,
+            "currency": "inr",
+            "confirm": "true",
+            "payment_method": "pm_card_visa",
+            "automatic_payment_methods[enabled]": "true",
+            "automatic_payment_methods[allow_redirects]": "never",
+        }
         return self._send("POST", "/payment_intents", data=data)["id"]
 
     def refund(self, payment_id: str, cents: int, once: str) -> str:
@@ -57,8 +63,12 @@ class Razorpay:
         return self._send("GET", f"/payments/{payment_id}")
 
     def refund(self, payment_id: str, cents: int, once: str) -> str:
-        status = self._send("POST", f"/payments/{payment_id}/refund", json={"amount": cents, "speed": "normal"},
-                            headers={"X-Refund-Idempotency": once})["status"]
+        status = self._send(
+            "POST",
+            f"/payments/{payment_id}/refund",
+            json={"amount": cents, "speed": "normal"},
+            headers={"X-Refund-Idempotency": once},
+        )["status"]
         if status == "failed":
             raise ValueError("the gateway did not refund")
         return status

@@ -8,10 +8,16 @@ export default function Deposits() {
       {(b) => (
         <>
           <Panel title="Fixed deposits">
-            <Rows head={["Amount", "Rate", "Months", "Opened", "Status"]} rows={b.deposits.map((d) => [d.amount, `${d.rate_percent}%`, d.months, d.opened_on, d.status])} />
+            <Rows
+              head={["Amount", "Rate", "Months", "Opened", "Status"]}
+              rows={b.deposits.map((d) => [d.amount, `${d.rate_percent}%`, d.months, d.opened_on, d.status])}
+            />
           </Panel>
           <Panel title="Loans">
-            <Rows head={["Loan", "Outstanding", "Rate", "EMI", "Next due"]} rows={b.loans.map((l) => [l.kind, l.outstanding, `${l.rate_percent}%`, l.emi, l.next_due])} />
+            <Rows
+              head={["Loan", "Outstanding", "Rate", "EMI", "Next due"]}
+              rows={b.loans.map((l) => [l.kind, l.outstanding, `${l.rate_percent}%`, l.emi, l.next_due])}
+            />
           </Panel>
           <div className="flex flex-wrap gap-2">
             <Ask label="Open an FD" text="Open a fixed deposit of ₹5,000 for 12 months." />

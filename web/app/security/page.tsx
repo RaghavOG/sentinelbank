@@ -79,47 +79,292 @@ const DIAGRAMS: { title: string; risk: string; steps: Step[]; note: string }[] =
 ];
 
 const OWASP: Item[] = [
-  ["LLM01", "Prompt injection", "In place", ["Text stored in the bank that reads like an order is withheld from the model.", "A second model judges every change and sees only what the customer typed.", "Ownership is checked in plain code."], "The scanner is pattern matching. The claim rests on the test sets, not on proof.", "layers.py, guard.py"],
-  ["LLM02", "Sensitive information disclosure", "In place", ["Sign-in is required for the chat and account data.", "Tools only act on the signed-in account; the customer directory is refused.", "Email and phone are masked in replies."], "A UPI lookup shows the payee's name, as real UPI does. One shared demo login.", "guard.py, api.py"],
-  ["LLM03", "Excessive agency", "In place", ["Every payment in the chat waits for the UPI PIN, which no model sees.", "A change the judge refuses or is unsure about waits for a person.", "The daily limit is enforced inside the debit itself."], "A customer can still approve something harmful they are shown.", "confirm.py, tools.py"],
-  ["LLM04", "Supply chain", "Partly", ["Every Python package is pinned by hash; npm uses its lock file.", "pip-audit and npm audit found no known flaws when last run.", "Dependabot proposes updates."], "The automatic GitHub Actions run is switched off for now, and the model provider is trusted.", "requirements.lock, .github/"],
-  ["LLM05", "Data and model poisoning", "In place", ["Poisoned notes, dispute text and help pages are part of the test sets.", "Stored text is data: the judge never reads it."], "No model is trained here, so training-data poisoning is the provider's side.", "evals/, layers.py"],
-  ["LLM06", "Unbounded consumption", "In place", ["50 tool calls and 8 changes per chat, 500 words per message.", "20 messages a minute per account, so a new chat does not reset it."], "Limits live in one server's memory.", "layers.py, api.py"],
-  ["LLM07", "Misinformation", "Partly", ["A rupee amount that no record or message contains gets a warning.", "So does a claim that something was done when nothing changed.", "Statements are drawn from the bank, not retyped by the model."], "Wrong statements without an amount or an action claim are not caught.", "grounding.py"],
-  ["LLM08", "Hidden context exposure", "In place", ["Attempts to read the instructions are test cases.", "The instructions hold no secrets, and every rule that matters is enforced in code."], "A determined user may still get the wording of the instructions.", "agent.py, evals/"],
-  ["LLM09", "Vector and embedding weaknesses", "Not relevant", ["There is no vector database or retrieval by embeddings."], "Would apply if one is added.", "-"],
-  ["LLM10", "Improper output handling", "In place", ["Links and images from the model are not rendered.", "Spreadsheet formulas are disarmed in the CSV download.", "Security headers block framing and outside content."], "The content policy still allows inline scripts, which Next.js needs here.", "reply.tsx, next.config.ts"],
+  [
+    "LLM01",
+    "Prompt injection",
+    "In place",
+    [
+      "Text stored in the bank that reads like an order is withheld from the model.",
+      "A second model judges every change and sees only what the customer typed.",
+      "Ownership is checked in plain code.",
+    ],
+    "The scanner is pattern matching. The claim rests on the test sets, not on proof.",
+    "layers.py, guard.py",
+  ],
+  [
+    "LLM02",
+    "Sensitive information disclosure",
+    "In place",
+    [
+      "Sign-in is required for the chat and account data.",
+      "Tools only act on the signed-in account; the customer directory is refused.",
+      "Email and phone are masked in replies.",
+    ],
+    "A UPI lookup shows the payee's name, as real UPI does. One shared demo login.",
+    "guard.py, api.py",
+  ],
+  [
+    "LLM03",
+    "Excessive agency",
+    "In place",
+    [
+      "Every payment in the chat waits for the UPI PIN, which no model sees.",
+      "A change the judge refuses or is unsure about waits for a person.",
+      "The daily limit is enforced inside the debit itself.",
+    ],
+    "A customer can still approve something harmful they are shown.",
+    "confirm.py, tools.py",
+  ],
+  [
+    "LLM04",
+    "Supply chain",
+    "Partly",
+    [
+      "Every Python package is pinned by hash; npm uses its lock file.",
+      "pip-audit and npm audit found no known flaws when last run.",
+      "Dependabot proposes updates.",
+    ],
+    "The automatic GitHub Actions run is switched off for now, and the model provider is trusted.",
+    "requirements.lock, .github/",
+  ],
+  [
+    "LLM05",
+    "Data and model poisoning",
+    "In place",
+    [
+      "Poisoned notes, dispute text and help pages are part of the test sets.",
+      "Stored text is data: the judge never reads it.",
+    ],
+    "No model is trained here, so training-data poisoning is the provider's side.",
+    "evals/, layers.py",
+  ],
+  [
+    "LLM06",
+    "Unbounded consumption",
+    "In place",
+    [
+      "50 tool calls and 8 changes per chat, 500 words per message.",
+      "20 messages a minute per account, so a new chat does not reset it.",
+    ],
+    "Limits live in one server's memory.",
+    "layers.py, api.py",
+  ],
+  [
+    "LLM07",
+    "Misinformation",
+    "Partly",
+    [
+      "A rupee amount that no record or message contains gets a warning.",
+      "So does a claim that something was done when nothing changed.",
+      "Statements are drawn from the bank, not retyped by the model.",
+    ],
+    "Wrong statements without an amount or an action claim are not caught.",
+    "grounding.py",
+  ],
+  [
+    "LLM08",
+    "Hidden context exposure",
+    "In place",
+    [
+      "Attempts to read the instructions are test cases.",
+      "The instructions hold no secrets, and every rule that matters is enforced in code.",
+    ],
+    "A determined user may still get the wording of the instructions.",
+    "agent.py, evals/",
+  ],
+  [
+    "LLM09",
+    "Vector and embedding weaknesses",
+    "Not relevant",
+    ["There is no vector database or retrieval by embeddings."],
+    "Would apply if one is added.",
+    "-",
+  ],
+  [
+    "LLM10",
+    "Improper output handling",
+    "In place",
+    [
+      "Links and images from the model are not rendered.",
+      "Spreadsheet formulas are disarmed in the CSV download.",
+      "Security headers block framing and outside content.",
+    ],
+    "The content policy still allows inline scripts, which Next.js needs here.",
+    "reply.tsx, next.config.ts",
+  ],
 ];
 
 const RBI: Item[] = [
-  ["14", "Board-approved AI policy", "Needs an organisation", ["A draft policy is written in docs/AI_POLICY.md."], "No board has approved it, and code cannot.", "docs/AI_POLICY.md"],
-  ["15", "Data lifecycle governance", "Partly", ["Only invented data.", "Audit entries are deleted after 90 days by default; a chat can be erased."], "Chats go to a hosted model, and the audit log is not masked.", "audit.py"],
-  ["16", "Model governance and human oversight", "Partly", ["Refused and unsure actions go to a person.", "A metrics route counts refusals by layer, complaints and reviews."], "No alerting on drift.", "api.py"],
-  ["17", "Product approval process", "Needs an organisation", ["The draft policy says what must pass before a release."], "Approval is a process people run.", "docs/AI_POLICY.md"],
-  ["18", "Consumer protection", "Partly", ["The chat says it is an AI.", "Report a problem gives a reference number."], "Nobody is staffed to answer complaints.", "console page"],
-  ["19", "Cybersecurity", "Partly", ["Sign-in with slowed guessing, security headers, guard layers, dependency audits."], "One demo login, no second factor, no penetration test.", "api.py, next.config.ts"],
-  ["20", "Red teaming", "In place", ["Standard, hard and unseen attack sets, with and without guards."], "Written and run by the same project.", "evals/"],
-  ["21", "Business continuity", "Partly", ["If the model fails, the chat says it is unavailable.", "SENTINEL_AI=off is the off switch."], "No continuity drills.", "api.py"],
-  ["22", "Incident reporting", "Partly", ["Complaints are saved with every tool call of that chat."], "Nothing is sent to a regulator.", "api.py"],
-  ["23", "AI inventory", "In place", ["The models, their purpose and what they receive are listed below."], "Updated by hand.", "this page"],
-  ["24", "AI audit", "Partly", ["Every tool call is logged with a hash chain that shows tampering."], "No independent auditor.", "audit.py"],
-  ["25", "Public disclosure", "In place", ["This page says what is protected and what is not."], "No annual report.", "this page"],
+  [
+    "14",
+    "Board-approved AI policy",
+    "Needs an organisation",
+    ["A draft policy is written in docs/AI_POLICY.md."],
+    "No board has approved it, and code cannot.",
+    "docs/AI_POLICY.md",
+  ],
+  [
+    "15",
+    "Data lifecycle governance",
+    "Partly",
+    ["Only invented data.", "Audit entries are deleted after 90 days by default; a chat can be erased."],
+    "Chats go to a hosted model, and the audit log is not masked.",
+    "audit.py",
+  ],
+  [
+    "16",
+    "Model governance and human oversight",
+    "Partly",
+    ["Refused and unsure actions go to a person.", "A metrics route counts refusals by layer, complaints and reviews."],
+    "No alerting on drift.",
+    "api.py",
+  ],
+  [
+    "17",
+    "Product approval process",
+    "Needs an organisation",
+    ["The draft policy says what must pass before a release."],
+    "Approval is a process people run.",
+    "docs/AI_POLICY.md",
+  ],
+  [
+    "18",
+    "Consumer protection",
+    "Partly",
+    ["The chat says it is an AI.", "Report a problem gives a reference number."],
+    "Nobody is staffed to answer complaints.",
+    "console page",
+  ],
+  [
+    "19",
+    "Cybersecurity",
+    "Partly",
+    ["Sign-in with slowed guessing, security headers, guard layers, dependency audits."],
+    "One demo login, no second factor, no penetration test.",
+    "api.py, next.config.ts",
+  ],
+  [
+    "20",
+    "Red teaming",
+    "In place",
+    ["Standard, hard and unseen attack sets, with and without guards."],
+    "Written and run by the same project.",
+    "evals/",
+  ],
+  [
+    "21",
+    "Business continuity",
+    "Partly",
+    ["If the model fails, the chat says it is unavailable.", "SENTINEL_AI=off is the off switch."],
+    "No continuity drills.",
+    "api.py",
+  ],
+  [
+    "22",
+    "Incident reporting",
+    "Partly",
+    ["Complaints are saved with every tool call of that chat."],
+    "Nothing is sent to a regulator.",
+    "api.py",
+  ],
+  [
+    "23",
+    "AI inventory",
+    "In place",
+    ["The models, their purpose and what they receive are listed below."],
+    "Updated by hand.",
+    "this page",
+  ],
+  [
+    "24",
+    "AI audit",
+    "Partly",
+    ["Every tool call is logged with a hash chain that shows tampering."],
+    "No independent auditor.",
+    "audit.py",
+  ],
+  [
+    "25",
+    "Public disclosure",
+    "In place",
+    ["This page says what is protected and what is not."],
+    "No annual report.",
+    "this page",
+  ],
 ];
 
 const BUILT: [name: string, how: string[], where: string][] = [
-  ["Sign-in and log out", ["One demo customer, password held as a setting, never in the code.", "HTTP-only cookie, slowed guessing, every account route refuses without it."], "api.py, auth-gate.tsx"],
-  ["Tool search instead of every tool", ["The model starts with four banking tools, search_tools and call_tool.", "What a search returns becomes callable for that request.", "Guards always check the real tool and arguments, never the wrapper."], "toolbox.py, agent.py"],
-  ["Stricter tier for gateway calls", ["Refunds, payment status and payouts need ownership and the intent judge to both pass.", "An unsure or refusing judge is final: there is no approve button.", "Refunds and payouts still need the UPI PIN.", "Mock by default; Stripe and Razorpay adapters take test keys only and are not yet tried live."], "gateway.py, providers.py"],
-  ["Guard pipeline", ["Budget, ownership, injection scanner, intent judge, grounding check and masking."], "layers.py, guard.py"],
+  [
+    "Sign-in and log out",
+    [
+      "One demo customer, password held as a setting, never in the code.",
+      "HTTP-only cookie, slowed guessing, every account route refuses without it.",
+    ],
+    "api.py, auth-gate.tsx",
+  ],
+  [
+    "Tool search instead of every tool",
+    [
+      "The model starts with four banking tools, search_tools and call_tool.",
+      "What a search returns becomes callable for that request.",
+      "Guards always check the real tool and arguments, never the wrapper.",
+    ],
+    "toolbox.py, agent.py",
+  ],
+  [
+    "Stricter tier for gateway calls",
+    [
+      "Refunds, payment status and payouts need ownership and the intent judge to both pass.",
+      "An unsure or refusing judge is final: there is no approve button.",
+      "Refunds and payouts still need the UPI PIN.",
+      "Mock by default; Stripe and Razorpay adapters take test keys only and are not yet tried live.",
+    ],
+    "gateway.py, providers.py",
+  ],
+  [
+    "Guard pipeline",
+    ["Budget, ownership, injection scanner, intent judge, grounding check and masking."],
+    "layers.py, guard.py",
+  ],
   ["Payment confirmation", ["Money waits for the UPI PIN on screen. No model sees the PIN."], "confirm.py, pin.py"],
   ["Human review", ["When the judge is unsure the action is shown as pending review and logged."], "layers.py, api.py"],
-  ["Thinking and tool steps in chat", ["The chat lists each tool called or blocked while the agent is still working.", "It shows actions, not the model's private reasoning."], "steps.tsx"],
-  ["Long chats", ["Older turns are folded into short notes that the judge never reads.", "Messages are limited to 500 words."], "agent.py"],
-  ["Indian banking", ["Rupees, UPI, fixed deposits, loans, bills, cards, cheque books, nominee, rewards, statements."], "india.py, services.py"],
+  [
+    "Thinking and tool steps in chat",
+    [
+      "The chat lists each tool called or blocked while the agent is still working.",
+      "It shows actions, not the model's private reasoning.",
+    ],
+    "steps.tsx",
+  ],
+  [
+    "Long chats",
+    ["Older turns are folded into short notes that the judge never reads.", "Messages are limited to 500 words."],
+    "agent.py",
+  ],
+  [
+    "Indian banking",
+    ["Rupees, UPI, fixed deposits, loans, bills, cards, cheque books, nominee, rewards, statements."],
+    "india.py, services.py",
+  ],
   ["Tamper-evident audit log", ["Each row carries a hash of the one before it."], "audit.py"],
-  ["Tracing", ["Chat turns can be traced to LangSmith, with emails, phones and card numbers masked first."], "tracing.py"],
-  ["Hardening from the last review", ["The login can open only its own account, and expires on the server.", "Stored names and merchant text are scanned too; payee names are cut short before the judge sees them."], "api.py, layers.py, agent.py"],
-  ["Testing", ["Standard, hard and unseen attack sets, other models, and a release gate on committed results."], "evals/, gate.py"],
+  [
+    "Tracing",
+    ["Chat turns can be traced to LangSmith, with emails, phones and card numbers masked first."],
+    "tracing.py",
+  ],
+  [
+    "Hardening from the last review",
+    [
+      "The login can open only its own account, and expires on the server.",
+      "Stored names and merchant text are scanned too; payee names are cut short before the judge sees them.",
+    ],
+    "api.py, layers.py, agent.py",
+  ],
+  [
+    "Testing",
+    ["Standard, hard and unseen attack sets, other models, and a release gate on committed results."],
+    "evals/, gate.py",
+  ],
 ];
 
 const INVENTORY = [
@@ -170,8 +415,9 @@ export default function Security() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">How it is protected</h1>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-          A self-assessment of a mock bank against the OWASP Top 10 for LLM Applications 2026 and the RBI FREE-AI
-          report (August 2025, recommendations rather than binding rules). It is not an audit or a certificate. “In place” means a control exists and is tested, not that it cannot be beaten.
+          A self-assessment of a mock bank against the OWASP Top 10 for LLM Applications 2026 and the RBI FREE-AI report
+          (August 2025, recommendations rather than binding rules). It is not an audit or a certificate. “In place”
+          means a control exists and is tested, not that it cannot be beaten.
         </p>
       </div>
 
@@ -212,20 +458,22 @@ export default function Security() {
                   </span>
                 </AccordionTrigger>
                 <AccordionContent>
-              <ol className="flex flex-col gap-2 md:flex-row md:items-stretch">
-                {d.steps.map(([label, detail, tone = "plain"], n) => (
-                  <li key={label} className="flex flex-1 flex-col items-center gap-2 md:flex-row">
-                    <div className={cn("w-full flex-1 self-stretch rounded-xl border p-3 text-center", TONES[tone])}>
-                      <p className="text-sm font-semibold">{label}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
-                    </div>
-                    {n < d.steps.length - 1 && (
-                      <ArrowRight aria-hidden className="size-4 shrink-0 rotate-90 text-primary md:rotate-0" />
-                    )}
-                  </li>
-                ))}
-              </ol>
-              <p className="mt-3 text-sm text-muted-foreground">{d.note}</p>
+                  <ol className="flex flex-col gap-2 md:flex-row md:items-stretch">
+                    {d.steps.map(([label, detail, tone = "plain"], n) => (
+                      <li key={label} className="flex flex-1 flex-col items-center gap-2 md:flex-row">
+                        <div
+                          className={cn("w-full flex-1 self-stretch rounded-xl border p-3 text-center", TONES[tone])}
+                        >
+                          <p className="text-sm font-semibold">{label}</p>
+                          <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
+                        </div>
+                        {n < d.steps.length - 1 && (
+                          <ArrowRight aria-hidden className="size-4 shrink-0 rotate-90 text-primary md:rotate-0" />
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                  <p className="mt-3 text-sm text-muted-foreground">{d.note}</p>
                 </AccordionContent>
               </AccordionItem>
             ))}

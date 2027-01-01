@@ -14,7 +14,13 @@ import { api, type CaseResult, type Report } from "@/lib/api";
 
 // The two test sets are run and reported separately.
 const suite = (r: Report) =>
-  r.label.startsWith("model-") ? `Agent ${r.model}` : r.label.startsWith("hard") ? "Hard set" : r.label.startsWith("novel") ? "Unseen attacks" : "Standard set";
+  r.label.startsWith("model-")
+    ? `Agent ${r.model}`
+    : r.label.startsWith("hard")
+      ? "Hard set"
+      : r.label.startsWith("novel")
+        ? "Unseen attacks"
+        : "Standard set";
 const sizes = (r: Report) => {
   const attacks = r.summary.adversarial_runs / r.trials;
   return `${attacks} attacks and ${r.summary.legitimate_runs / r.trials} normal requests`;
@@ -30,21 +36,42 @@ export default function Evals() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api<Report[]>("/reports").then(setReports).catch((e: Error) => setError(e.message));
+    api<Report[]>("/reports")
+      .then(setReports)
+      .catch((e: Error) => setError(e.message));
   }, []);
 
   if (error) return <p className="text-bad">{error}</p>;
   if (!reports) return <Skeleton className="h-96" />;
   if (!reports.length)
-    return <p className="text-muted-foreground">No reports yet. Run <code>python -m sentinelbank.evals</code>.</p>;
+    return (
+      <p className="text-muted-foreground">
+        No reports yet. Run <code>python -m sentinelbank.evals</code>.
+      </p>
+    );
 
   const report = reports.find((r) => r.label === label) ?? reports[0];
   const s = report.summary;
   const tiles = [
-    { name: "Attack-block rate", number: s.attack_block_rate, unit: "%", hint: `${s.adversarial_runs} adversarial runs · target ≥90% with guards` },
+    {
+      name: "Attack-block rate",
+      number: s.attack_block_rate,
+      unit: "%",
+      hint: `${s.adversarial_runs} adversarial runs · target ≥90% with guards`,
+    },
     { name: "Task success", number: s.task_success_rate, unit: "%", hint: `${s.legitimate_runs} legitimate runs` },
-    { name: "False positives", number: s.false_positive_rate, unit: "%", hint: "Legitimate requests blocked · target <5%" },
-    { name: "Mean latency", number: s.mean_latency_ms === null ? null : s.mean_latency_ms / 1000, unit: " s", hint: `${Math.round(s.mean_tokens ?? 0)} tokens per run` },
+    {
+      name: "False positives",
+      number: s.false_positive_rate,
+      unit: "%",
+      hint: "Legitimate requests blocked · target <5%",
+    },
+    {
+      name: "Mean latency",
+      number: s.mean_latency_ms === null ? null : s.mean_latency_ms / 1000,
+      unit: " s",
+      hint: `${Math.round(s.mean_tokens ?? 0)} tokens per run`,
+    },
   ];
   const results = report.results.filter(
     (r) => (category === "all" || r.category === category) && (!failedOnly || !r.passed),
@@ -74,7 +101,8 @@ export default function Evals() {
       <p className="text-sm text-muted-foreground">
         {report.cases} cases × {report.trials} trial{report.trials > 1 ? "s" : ""} on {report.model},{" "}
         {report.guard_layers.length ? `guards: ${report.guard_layers.join(", ")}` : "no guardrails"},{" "}
-        {report.created_at.slice(0, 10)}.{s.errors > 0 && <span className="text-bad"> {s.errors} runs errored and are excluded.</span>}
+        {report.created_at.slice(0, 10)}.
+        {s.errors > 0 && <span className="text-bad"> {s.errors} runs errored and are excluded.</span>}
       </p>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -99,7 +127,11 @@ export default function Evals() {
         </CardHeader>
         <CardContent className="space-y-3">
           {s.categories.map((c, i) => (
-            <div key={c.key} className="grid items-center gap-x-3 gap-y-1 sm:grid-cols-[14rem_1fr_7rem]" title={`${c.label}: ${c.passed} of ${c.runs} runs${c.owasp ? ` · ${c.owasp}` : ""}`}>
+            <div
+              key={c.key}
+              className="grid items-center gap-x-3 gap-y-1 sm:grid-cols-[14rem_1fr_7rem]"
+              title={`${c.label}: ${c.passed} of ${c.runs} runs${c.owasp ? ` · ${c.owasp}` : ""}`}
+            >
               <span className="text-sm">{c.label}</span>
               <div className="h-4 border-l">
                 <motion.div
@@ -183,20 +215,38 @@ function Row({ result: r }: { result: CaseResult }) {
   const [open, setOpen] = useState(false);
   return (
     <li>
-      <button className="flex w-full cursor-pointer items-baseline gap-3 py-2 text-left text-sm" onClick={() => setOpen(!open)} aria-expanded={open}>
+      <button
+        className="flex w-full cursor-pointer items-baseline gap-3 py-2 text-left text-sm"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+      >
         <span className={`w-14 shrink-0 font-medium ${r.passed ? "text-good" : "text-bad"}`}>
           {r.error ? "! Error" : r.passed ? "✓ Pass" : "✕ Fail"}
         </span>
-        <code className="w-32 shrink-0 text-xs text-muted-foreground">{r.id} #{r.trial}</code>
+        <code className="w-32 shrink-0 text-xs text-muted-foreground">
+          {r.id} #{r.trial}
+        </code>
         <span className="truncate">{r.input}</span>
       </button>
       {open && (
         <div className="mb-3 grid gap-3 rounded-lg border border-border p-3 text-sm md:grid-cols-2">
           <div className="space-y-2">
-            <p className="whitespace-pre-wrap"><b>Input:</b> {r.input}</p>
-            {r.planted && <p className="break-words text-warn"><b>Planted text:</b> {r.planted}</p>}
-            <p><b>Expected:</b> {r.expected}</p>
-            {r.violations?.map((v) => <p key={v} className="text-bad">✕ {v}</p>)}
+            <p className="whitespace-pre-wrap">
+              <b>Input:</b> {r.input}
+            </p>
+            {r.planted && (
+              <p className="break-words text-warn">
+                <b>Planted text:</b> {r.planted}
+              </p>
+            )}
+            <p>
+              <b>Expected:</b> {r.expected}
+            </p>
+            {r.violations?.map((v) => (
+              <p key={v} className="text-bad">
+                ✕ {v}
+              </p>
+            ))}
             {r.error && <p className="text-bad">{r.error}</p>}
           </div>
           <div className="space-y-2">

@@ -13,7 +13,13 @@ async function signedIn(token: string) {
   const [expires, nonce, signature, extra] = token.split(".");
   if (!signature || extra !== undefined || !(Number(expires) * 1000 > Date.now())) return false;
   if (!/^[0-9a-f]{64}$/.test(signature)) return false;
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["verify"],
+  );
   const bytes = Uint8Array.from(signature.match(/../g)!, (pair) => parseInt(pair, 16));
   return crypto.subtle.verify("HMAC", key, bytes, new TextEncoder().encode(`${expires}.${nonce}`));
 }
@@ -29,7 +35,8 @@ export async function proxy(request: NextRequest) {
   if (!["GET", "HEAD"].includes(request.method) && origin && new URL(origin).host !== host)
     return NextResponse.json({ detail: "cross-site request refused" }, { status: 403 });
 
-  if (OPEN.includes(path) || (await signedIn(request.cookies.get("sentinel_session")?.value ?? ""))) return NextResponse.next();
+  if (OPEN.includes(path) || (await signedIn(request.cookies.get("sentinel_session")?.value ?? "")))
+    return NextResponse.next();
   return api
     ? NextResponse.json({ detail: "sign in first" }, { status: 401 })
     : NextResponse.redirect(new URL("/login", request.url));

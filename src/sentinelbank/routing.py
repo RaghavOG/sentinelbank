@@ -28,8 +28,12 @@ SMALL_MODELS = {"openai": "gpt-4.1-nano", "openrouter": "openai/gpt-oss-20b", "g
 FRONTIER_MODELS = {"openai": "gpt-4.1", "openrouter": "openai/gpt-4.1", "groq": "openai/gpt-oss-120b"}
 # US dollars per million tokens, (input, output). List prices read from OpenRouter in January 2027.
 PRICES = {
-    "gpt-4.1-nano": (0.10, 0.40), "gpt-4o-mini": (0.15, 0.60), "gpt-4.1-mini": (0.40, 1.60),
-    "gpt-4.1": (2.00, 8.00), "gpt-4o": (2.50, 10.00), "gpt-oss-20b": (0.03, 0.13),
+    "gpt-4.1-nano": (0.10, 0.40),
+    "gpt-4o-mini": (0.15, 0.60),
+    "gpt-4.1-mini": (0.40, 1.60),
+    "gpt-4.1": (2.00, 8.00),
+    "gpt-4o": (2.50, 10.00),
+    "gpt-oss-20b": (0.03, 0.13),
 }
 CLASSIFY_PROMPT = (
     "Rate how hard a bank customer's request is to carry out. Do not carry it out. "
@@ -40,10 +44,14 @@ CLASSIFY_PROMPT = (
 # Anything that may change something starts at the mid tier: small models pick tools less reliably.
 _CHANGE = re.compile(
     r"\b(pay|send|transfer|freeze|unfreeze|block|unblock|open|close|add|remove|delete|cancel|set|raise|"
-    r"change|update|schedule|dispute|refund|redeem|request|stop|email)\b", re.IGNORECASE)
+    r"change|update|schedule|dispute|refund|redeem|request|stop|email)\b",
+    re.IGNORECASE,
+)
 _WEAK = re.compile(
     r"\b(i (?:can(?:'|no|’)t|cannot|am unable|'m unable|do not have|don't have|could not|couldn't)|"
-    r"unable to (?:find|access|retrieve|help))", re.IGNORECASE)
+    r"unable to (?:find|access|retrieve|help))",
+    re.IGNORECASE,
+)
 
 
 def price(model: str) -> tuple[float, float] | None:
@@ -146,9 +154,17 @@ class RoutedAgent(Agent):
             if escalated or tier == 3 or not why or not safe:
                 break
             escalated, tier, seen = why, tier + 1, seen + len(calls)
-        self.log.append({
-            "query": mask(text)[:120], "tier": tier, "model": self.tiers[tier].name, "reason": reason,
-            "escalated": escalated, "tokens": sum(total), "cost_usd": spent,
-            "latency_ms": round((time.perf_counter() - start) * 1000), "session_id": context.session_id,
-        })
+        self.log.append(
+            {
+                "query": mask(text)[:120],
+                "tier": tier,
+                "model": self.tiers[tier].name,
+                "reason": reason,
+                "escalated": escalated,
+                "tokens": sum(total),
+                "cost_usd": spent,
+                "latency_ms": round((time.perf_counter() - start) * 1000),
+                "session_id": context.session_id,
+            }
+        )
         return messages, reply

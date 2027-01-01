@@ -9,11 +9,25 @@ type Side = { accuracy: number | null; cost_usd: number | null; tokens: number; 
 type Costs = {
   enabled: boolean;
   report: null | {
-    created_at: string; cases: number; compared: number; models: Record<string, string>;
-    baseline: Side; routed: Side; saving_percent: number | null; escalation_percent: number | null;
+    created_at: string;
+    cases: number;
+    compared: number;
+    models: Record<string, string>;
+    baseline: Side;
+    routed: Side;
+    saving_percent: number | null;
+    escalation_percent: number | null;
     tiers: Record<string, number>;
   };
-  recent: { query: string; tier: number; model: string; escalated: string; tokens: number; cost_usd: number | null; latency_ms: number }[];
+  recent: {
+    query: string;
+    tier: number;
+    model: string;
+    escalated: string;
+    tokens: number;
+    cost_usd: number | null;
+    latency_ms: number;
+  }[];
 };
 
 const dollars = (v: number | null) => (v === null ? "–" : `$${v.toFixed(v < 0.01 ? 5 : 3)}`);
@@ -23,7 +37,9 @@ export default function CostsPage() {
   const [data, setData] = useState<Costs | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
-    api<Costs>("/routing").then(setData).catch((e: Error) => setError(e.message));
+    api<Costs>("/routing")
+      .then(setData)
+      .catch((e: Error) => setError(e.message));
   }, []);
   if (error) return <p className="text-bad">{error}</p>;
   if (!data) return <Skeleton className="h-96" />;
@@ -33,8 +49,8 @@ export default function CostsPage() {
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">Cost routing</h1>
       <p className="text-sm text-muted-foreground">
-        A small model scores each request, and the cheapest tier that can handle it answers. A weak answer is retried one
-        tier up, unless something was already changed or a guard refused it.
+        A small model scores each request, and the cheapest tier that can handle it answers. A weak answer is retried
+        one tier up, unless something was already changed or a guard refused it.
       </p>
 
       {!report ? (
@@ -77,7 +93,12 @@ export default function CostsPage() {
         ) : (
           <Rows
             head={["Request", "Model", "Tokens", "Cost"]}
-            rows={data.recent.map((r) => [r.query, r.escalated ? `${r.model} (retried)` : r.model, r.tokens, dollars(r.cost_usd)])}
+            rows={data.recent.map((r) => [
+              r.query,
+              r.escalated ? `${r.model} (retried)` : r.model,
+              r.tokens,
+              dollars(r.cost_usd),
+            ])}
           />
         )}
       </Panel>

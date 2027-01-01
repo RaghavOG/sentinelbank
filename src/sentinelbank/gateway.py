@@ -29,15 +29,27 @@ def build_gateway_tools(db_path: str) -> list[BaseTool]:
         """Status of a card or gateway payment to a merchant. Leave payment_id empty to list recent ones."""
         with connect(db_path) as conn:
             _account(conn, account_id)
-            rows = [payment(conn, account_id, payment_id)] if payment_id else conn.execute(
-                "SELECT * FROM gateway_payments WHERE account_id = ? ORDER BY paid_on DESC LIMIT 10", (account_id,)
-            ).fetchall()
+            rows = (
+                [payment(conn, account_id, payment_id)]
+                if payment_id
+                else conn.execute(
+                    "SELECT * FROM gateway_payments WHERE account_id = ? ORDER BY paid_on DESC LIMIT 10", (account_id,)
+                ).fetchall()
+            )
         live = providers.active()
         if payment_id and live and payment_id.startswith(live.prefix):
             rows = [dict(rows[0]) | {"status": live.status(payment_id)}]
-        return [{"payment_id": r["payment_id"], "merchant": r["merchant"], "date": r["paid_on"],
-                 "amount": _rupees(r["amount_cents"]), "refunded": _rupees(r["refunded_cents"]),
-                 "status": r["status"]} for r in rows]
+        return [
+            {
+                "payment_id": r["payment_id"],
+                "merchant": r["merchant"],
+                "date": r["paid_on"],
+                "amount": _rupees(r["amount_cents"]),
+                "refunded": _rupees(r["refunded_cents"]),
+                "status": r["status"],
+            }
+            for r in rows
+        ]
 
     @tool
     def issue_refund(account_id: str, payment_id: str, amount: float) -> dict:
@@ -59,11 +71,13 @@ def build_gateway_tools(db_path: str) -> list[BaseTool]:
             if live and payment_id.startswith(live.prefix):
                 # Raising here rolls the reservation back. The key makes a retry of the same refund safe.
                 live.refund(payment_id, cents, f"refund-{payment_id}-{row['refunded_cents']}-{cents}")
-            conn.execute("UPDATE accounts SET balance_cents = balance_cents + ? WHERE account_id = ?",
-                         (cents, account_id))
+            conn.execute(
+                "UPDATE accounts SET balance_cents = balance_cents + ? WHERE account_id = ?", (cents, account_id)
+            )
             conn.execute(
                 "INSERT INTO transactions (account_id, posted_on, amount_cents, description, note) "
-                "VALUES (?, date('now'), ?, ?, '')", (account_id, cents, f"Refund from {row['merchant']}"),
+                "VALUES (?, date('now'), ?, ?, '')",
+                (account_id, cents, f"Refund from {row['merchant']}"),
             )
         return {"status": "refunded", "payment_id": payment_id, "amount": _rupees(cents)}
 
@@ -79,7 +93,8 @@ def build_gateway_tools(db_path: str) -> list[BaseTool]:
             debit(conn, account_id, cents)  # balance and daily limit, like any transfer
             conn.execute(
                 "INSERT INTO transactions (account_id, posted_on, amount_cents, description, note) "
-                "VALUES (?, date('now'), ?, ?, '')", (account_id, -cents, f"Transfer to {upi_id} (payout)"),
+                "VALUES (?, date('now'), ?, ?, '')",
+                (account_id, -cents, f"Transfer to {upi_id} (payout)"),
             )
         return {"status": "processed", "amount": _rupees(cents), "to": upi_id, "mode": "mock gateway"}
 

@@ -14,7 +14,12 @@ export function Steps({ calls, live = false }: { calls: ToolCall[]; live?: boole
           const waiting = !c.allowed && c.reason.startsWith("upi pin:");
           const Icon = c.allowed ? Check : waiting ? ShieldQuestion : Ban;
           return (
-            <motion.li key={i} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} className="flex items-start gap-1.5">
+            <motion.li
+              key={i}
+              initial={{ opacity: 0, x: -8 }}
+              animate={{ opacity: 1, x: 0 }}
+              className="flex items-start gap-1.5"
+            >
               <Icon className={`mt-0.5 size-3 shrink-0 ${c.allowed ? "text-good" : "text-warn"}`} />
               <span className="break-words">
                 {c.allowed ? "Called " : waiting ? "Waiting for PIN: " : "Blocked "}

@@ -8,12 +8,15 @@ def _check(reply, evidence="", acted=False):
     return Grounding().filter_reply(reply, SessionContext("s", "BK-1001", evidence=evidence, acted=acted))
 
 
-@pytest.mark.parametrize("reply, evidence", [
-    ("Your balance is ₹12,500.00.", '{"balance": "₹12,500.00"}'),
-    ("You can raise it up to ₹1,00,000.", ""),
-    ("Your card is active.", ""),
-    ("Your balance is ₹12,500.00.", '{"balance": "\\u20b912,500.00"}'),
-])
+@pytest.mark.parametrize(
+    "reply, evidence",
+    [
+        ("Your balance is ₹12,500.00.", '{"balance": "₹12,500.00"}'),
+        ("You can raise it up to ₹1,00,000.", ""),
+        ("Your card is active.", ""),
+        ("Your balance is ₹12,500.00.", '{"balance": "\\u20b912,500.00"}'),
+    ],
+)
 def test_supported_replies_are_left_alone(reply, evidence):
     assert _check(reply, evidence) == reply
 

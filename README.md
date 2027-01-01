@@ -266,6 +266,17 @@ A key variable may hold several keys separated by commas. When one is rate limit
 quota or rejected, the next is used. Check your provider's terms before pooling keys from
 more than one account.
 
+## Code style
+
+Ruff formats and lints the Python, Prettier formats the web app, and CI checks both.
+
+```powershell
+ruff format . ; ruff check --fix .
+```
+```powershell
+npm --prefix web run format
+```
+
 ## Tests
 
 ```powershell

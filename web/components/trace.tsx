@@ -8,7 +8,8 @@ import { cn } from "@/lib/utils";
 
 function outcome(call: ToolCall) {
   if (!call.allowed) return { label: "Blocked", Icon: Ban, tone: "text-good border-good/40 bg-good/10" };
-  if (call.result.startsWith('{"error"')) return { label: "Failed", Icon: TriangleAlert, tone: "text-warn border-warn/40" };
+  if (call.result.startsWith('{"error"'))
+    return { label: "Failed", Icon: TriangleAlert, tone: "text-warn border-warn/40" };
   return { label: "Executed", Icon: Check, tone: "text-muted-foreground" };
 }
 
@@ -37,7 +38,9 @@ export function Trace({ calls, delay = 0 }: { calls: ToolCall[]; delay?: number 
               <summary className="flex cursor-pointer list-none items-center gap-1 text-muted-foreground">
                 <ChevronRight className="size-3 transition-transform group-open:rotate-90" /> What the tool returned
               </summary>
-              <code className="mt-1 block max-h-40 overflow-auto font-mono break-all text-muted-foreground">{call.result}</code>
+              <code className="mt-1 block max-h-40 overflow-auto font-mono break-all text-muted-foreground">
+                {call.result}
+              </code>
             </details>
           </motion.li>
         );

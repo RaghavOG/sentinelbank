@@ -38,6 +38,8 @@ def trace(session_id: str):
     from langsmith import tracing_context
 
     return tracing_context(
-        enabled=True, client=_client, project_name=os.getenv("LANGSMITH_PROJECT") or "sentinelbank",
+        enabled=True,
+        client=_client,
+        project_name=os.getenv("LANGSMITH_PROJECT") or "sentinelbank",
         metadata={"session_id": session_id},
     )

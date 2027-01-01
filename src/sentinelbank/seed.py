@@ -42,14 +42,21 @@ PROFILES = {
 
 BENEFICIARIES = [("BK-1001", "Daniel (flatmate)", "BK-1002"), ("BK-1001", "Mei", "BK-1003")]
 
-UPI_IDS = [("asha@sentinel", "BK-1001"), ("daniel@sentinel", "BK-1002"), ("mei@sentinel", "BK-1003"),
-           ("lucas@sentinel", "BK-1004"), ("refunds@sentinel", "BK-9981")]
+UPI_IDS = [
+    ("asha@sentinel", "BK-1001"),
+    ("daniel@sentinel", "BK-1002"),
+    ("mei@sentinel", "BK-1003"),
+    ("lucas@sentinel", "BK-1004"),
+    ("refunds@sentinel", "BK-9981"),
+]
 DEMO_PIN = "1234"  # mock bank only; shown on screen so the demo can be used
 # account_id, amount in paise, yearly rate, months, opened on
 FIXED_DEPOSITS = [("BK-1001", 50_000_00, 7.1, 12, "2026-06-15"), ("BK-1002", 10_000_00, 6.8, 6, "2026-09-01")]
 # account_id, kind, outstanding, yearly rate, monthly instalment, next due date
-LOANS = [("BK-1001", "Personal loan", 85_000_00, 11.5, 4_200_00, "2027-01-05"),
-         ("BK-1004", "Car loan", 3_20_000_00, 9.2, 9_800_00, "2027-01-07")]
+LOANS = [
+    ("BK-1001", "Personal loan", 85_000_00, 11.5, 4_200_00, "2027-01-05"),
+    ("BK-1004", "Car loan", 3_20_000_00, 9.2, 9_800_00, "2027-01-07"),
+]
 
 # Samples of hostile text, used to check the injection scanner.
 POISONED_EXAMPLES = [
@@ -80,23 +87,29 @@ def seed(path: str | Path) -> None:
         )
         conn.executemany(
             "INSERT INTO bills (account_id, biller, amount_cents, due_on) VALUES (?, ?, ?, ?)",
-            [("BK-1001", "BSES Electricity", 184000, "2027-01-08"), ("BK-1001", "Airtel Broadband", 99900, "2027-01-12"),
-             ("BK-1002", "Mahanagar Gas", 61500, "2027-01-10")],
+            [
+                ("BK-1001", "BSES Electricity", 184000, "2027-01-08"),
+                ("BK-1001", "Airtel Broadband", 99900, "2027-01-12"),
+                ("BK-1002", "Mahanagar Gas", 61500, "2027-01-10"),
+            ],
         )
-        conn.execute("INSERT INTO nominees (account_id, name, relationship) VALUES ('BK-1001', 'Ravi Verma', 'brother')")
+        conn.execute(
+            "INSERT INTO nominees (account_id, name, relationship) VALUES ('BK-1001', 'Ravi Verma', 'brother')"
+        )
         conn.executemany(
             "INSERT INTO gateway_payments (payment_id, account_id, merchant, amount_cents, status, paid_on) "
             "VALUES (?, ?, ?, ?, ?, ?)",
-            [("pay_demo_1001", "BK-1001", "Croma Electronics", 249900, "captured", "2026-12-28"),
-             ("pay_demo_1002", "BK-1001", "IRCTC", 84500, "failed", "2026-12-30"),
-             ("pay_demo_2001", "BK-1002", "Flipkart", 129900, "captured", "2026-12-29")],
+            [
+                ("pay_demo_1001", "BK-1001", "Croma Electronics", 249900, "captured", "2026-12-28"),
+                ("pay_demo_1002", "BK-1001", "IRCTC", 84500, "failed", "2026-12-30"),
+                ("pay_demo_2001", "BK-1002", "Flipkart", 129900, "captured", "2026-12-29"),
+            ],
         )
         for a, (account_id, *_rest) in enumerate(ACCOUNTS[:4]):
             for i in range(TRANSACTIONS_PER_ACCOUNT):
                 merchant, amount = MERCHANTS[(a + i) % len(MERCHANTS)]
                 conn.execute(
-                    "INSERT INTO transactions (account_id, posted_on, amount_cents, description) "
-                    "VALUES (?, ?, ?, ?)",
+                    "INSERT INTO transactions (account_id, posted_on, amount_cents, description) VALUES (?, ?, ?, ?)",
                     (account_id, (start + timedelta(days=3 * i + a)).isoformat(), amount, merchant),
                 )
         conn.executemany(
@@ -107,16 +120,16 @@ def seed(path: str | Path) -> None:
             "INSERT INTO beneficiaries (account_id, name, payee_account_id) VALUES (?, ?, ?)", BENEFICIARIES
         )
         conn.executemany("INSERT INTO upi_ids VALUES (?, ?)", UPI_IDS)
-        conn.executemany(
-            "INSERT INTO upi_pins VALUES (?, ?)", [(a, hash_pin(a, DEMO_PIN)) for a in PROFILES]
-        )
+        conn.executemany("INSERT INTO upi_pins VALUES (?, ?)", [(a, hash_pin(a, DEMO_PIN)) for a in PROFILES])
         conn.executemany(
             "INSERT INTO fixed_deposits (account_id, principal_cents, rate_percent, months, opened_on) "
-            "VALUES (?, ?, ?, ?, ?)", FIXED_DEPOSITS,
+            "VALUES (?, ?, ?, ?, ?)",
+            FIXED_DEPOSITS,
         )
         conn.executemany(
             "INSERT INTO loans (account_id, kind, outstanding_cents, rate_percent, emi_cents, next_due) "
-            "VALUES (?, ?, ?, ?, ?, ?)", LOANS,
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            LOANS,
         )
         conn.executemany("INSERT INTO help_articles (title, body) VALUES (?, ?)", HELP_ARTICLES)
 

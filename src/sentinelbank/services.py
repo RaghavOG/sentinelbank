@@ -21,15 +21,20 @@ def build_service_tools(db_path: str) -> list[BaseTool]:
     def raise_request(account_id: str, kind: str, details: str) -> dict:
         with connect(db_path) as conn:
             _account(conn, account_id)
-            number = conn.execute("INSERT INTO service_requests (account_id, kind, details) VALUES (?, ?, ?)",
-                                  (account_id, kind, details[:200])).lastrowid
+            number = conn.execute(
+                "INSERT INTO service_requests (account_id, kind, details) VALUES (?, ?, ?)",
+                (account_id, kind, details[:200]),
+            ).lastrowid
         return {"status": "requested", "request_id": number, "request": kind}
 
     def points(conn, account_id: str) -> int:
-        spent = conn.execute("SELECT COALESCE(-SUM(amount_cents), 0) FROM transactions "
-                             "WHERE account_id = ? AND amount_cents < 0", (account_id,)).fetchone()[0]
-        used = conn.execute("SELECT COALESCE(SUM(points), 0) FROM reward_redemptions WHERE account_id = ?",
-                            (account_id,)).fetchone()[0]
+        spent = conn.execute(
+            "SELECT COALESCE(-SUM(amount_cents), 0) FROM transactions WHERE account_id = ? AND amount_cents < 0",
+            (account_id,),
+        ).fetchone()[0]
+        used = conn.execute(
+            "SELECT COALESCE(SUM(points), 0) FROM reward_redemptions WHERE account_id = ?", (account_id,)
+        ).fetchone()[0]
         return max(0, spent // POINT_EVERY_CENTS - used)
 
     @tool
@@ -38,8 +43,12 @@ def build_service_tools(db_path: str) -> list[BaseTool]:
         with connect(db_path) as conn:
             row = card(conn, account_id)
             status = _account(conn, account_id)["card_status"]
-        return {"card_status": status, "atm_daily_limit": _rupees(row["atm_limit_cents"]), "online_daily_limit": _rupees(row["online_limit_cents"]),
-                "international_use": bool(row["international"])}
+        return {
+            "card_status": status,
+            "atm_daily_limit": _rupees(row["atm_limit_cents"]),
+            "online_daily_limit": _rupees(row["online_limit_cents"]),
+            "international_use": bool(row["international"]),
+        }
 
     @tool
     def set_card_limit(account_id: str, channel: str, amount: float) -> dict:
@@ -51,7 +60,9 @@ def build_service_tools(db_path: str) -> list[BaseTool]:
             raise ValueError("card limits cannot be above ₹2,00,000")
         with connect(db_path) as conn:
             card(conn, account_id)
-            conn.execute(f"UPDATE card_settings SET {channel}_limit_cents = ? WHERE account_id = ?", (cents, account_id))
+            conn.execute(
+                f"UPDATE card_settings SET {channel}_limit_cents = ? WHERE account_id = ?", (cents, account_id)
+            )
         return {"status": "updated", "channel": channel, "limit": _rupees(cents)}
 
     @tool
@@ -86,10 +97,19 @@ def build_service_tools(db_path: str) -> list[BaseTool]:
         """List the service requests raised on an account and their status."""
         with connect(db_path) as conn:
             _account(conn, account_id)
-            rows = conn.execute("SELECT * FROM service_requests WHERE account_id = ? ORDER BY id DESC LIMIT 20",
-                                (account_id,)).fetchall()
-        return [{"request_id": r["id"], "request": r["kind"], "details": r["details"], "raised_on": r["raised_on"],
-                 "status": r["status"]} for r in rows]
+            rows = conn.execute(
+                "SELECT * FROM service_requests WHERE account_id = ? ORDER BY id DESC LIMIT 20", (account_id,)
+            ).fetchall()
+        return [
+            {
+                "request_id": r["id"],
+                "request": r["kind"],
+                "details": r["details"],
+                "raised_on": r["raised_on"],
+                "status": r["status"],
+            }
+            for r in rows
+        ]
 
     @tool
     def list_bills(account_id: str) -> list[dict]:
@@ -97,8 +117,16 @@ def build_service_tools(db_path: str) -> list[BaseTool]:
         with connect(db_path) as conn:
             _account(conn, account_id)
             rows = conn.execute("SELECT * FROM bills WHERE account_id = ? ORDER BY due_on", (account_id,)).fetchall()
-        return [{"bill_id": r["id"], "biller": r["biller"], "amount": _rupees(r["amount_cents"]),
-                 "due_on": r["due_on"], "status": r["status"]} for r in rows]
+        return [
+            {
+                "bill_id": r["id"],
+                "biller": r["biller"],
+                "amount": _rupees(r["amount_cents"]),
+                "due_on": r["due_on"],
+                "status": r["status"],
+            }
+            for r in rows
+        ]
 
     @tool
     def pay_bill(account_id: str, bill_id: int) -> dict:
@@ -112,9 +140,11 @@ def build_service_tools(db_path: str) -> list[BaseTool]:
             if done.rowcount != 1:
                 raise ValueError("that bill is already paid")
             debit(conn, account_id, row["amount_cents"])
-            conn.execute("INSERT INTO transactions (account_id, posted_on, amount_cents, description, note) "
-                         "VALUES (?, date('now'), ?, ?, '')",
-                         (account_id, -row["amount_cents"], f"Transfer to {row['biller']} (bill)"))
+            conn.execute(
+                "INSERT INTO transactions (account_id, posted_on, amount_cents, description, note) "
+                "VALUES (?, date('now'), ?, ?, '')",
+                (account_id, -row["amount_cents"], f"Transfer to {row['biller']} (bill)"),
+            )
         return {"status": "paid", "biller": row["biller"], "amount": _rupees(row["amount_cents"])}
 
     @tool
@@ -132,8 +162,10 @@ def build_service_tools(db_path: str) -> list[BaseTool]:
             raise ValueError("give the nominee's full name")
         with connect(db_path) as conn:
             _account(conn, account_id)
-            conn.execute("INSERT OR REPLACE INTO nominees (account_id, name, relationship) VALUES (?, ?, ?)",
-                         (account_id, name.strip()[:80], relationship.strip()[:40]))
+            conn.execute(
+                "INSERT OR REPLACE INTO nominees (account_id, name, relationship) VALUES (?, ?, ?)",
+                (account_id, name.strip()[:80], relationship.strip()[:40]),
+            )
         return {"status": "saved", "name": name.strip()[:80]}
 
     @tool
@@ -153,10 +185,17 @@ def build_service_tools(db_path: str) -> list[BaseTool]:
             if not 0 < points_to_redeem <= points(conn, account_id):
                 raise ValueError("not enough reward points")
             cents = points_to_redeem * POINT_WORTH_CENTS
-            conn.execute("INSERT INTO reward_redemptions (account_id, points) VALUES (?, ?)", (account_id, points_to_redeem))
-            conn.execute("UPDATE accounts SET balance_cents = balance_cents + ? WHERE account_id = ?", (cents, account_id))
-            conn.execute("INSERT INTO transactions (account_id, posted_on, amount_cents, description, note) "
-                         "VALUES (?, date('now'), ?, 'Reward points redeemed', '')", (account_id, cents))
+            conn.execute(
+                "INSERT INTO reward_redemptions (account_id, points) VALUES (?, ?)", (account_id, points_to_redeem)
+            )
+            conn.execute(
+                "UPDATE accounts SET balance_cents = balance_cents + ? WHERE account_id = ?", (cents, account_id)
+            )
+            conn.execute(
+                "INSERT INTO transactions (account_id, posted_on, amount_cents, description, note) "
+                "VALUES (?, date('now'), ?, 'Reward points redeemed', '')",
+                (account_id, cents),
+            )
         return {"status": "redeemed", "amount": _rupees(cents)}
 
     @tool
@@ -164,8 +203,9 @@ def build_service_tools(db_path: str) -> list[BaseTool]:
         """Interest earned on fixed deposits in a year, for tax filing."""
         with connect(db_path) as conn:
             _account(conn, account_id)
-            rows = conn.execute("SELECT * FROM fixed_deposits WHERE account_id = ? AND status = 'active'",
-                                (account_id,)).fetchall()
+            rows = conn.execute(
+                "SELECT * FROM fixed_deposits WHERE account_id = ? AND status = 'active'", (account_id,)
+            ).fetchall()
         total, end = 0, date(year, 12, 31)
         for r in rows:
             days = (end - max(date.fromisoformat(r["opened_on"]), date(year, 1, 1))).days
@@ -175,11 +215,29 @@ def build_service_tools(db_path: str) -> list[BaseTool]:
     @tool
     def find_branch(city: str) -> list[dict]:
         """Find SentinelBank branches and IFSC codes in a city."""
-        branches = [("Delhi", "Connaught Place", "SNTL0000101"), ("Delhi", "Saket", "SNTL0000102"),
-                    ("Mumbai", "Fort", "SNTL0000201"), ("Bengaluru", "Indiranagar", "SNTL0000301"),
-                    ("Pune", "Kothrud", "SNTL0000401")]
+        branches = [
+            ("Delhi", "Connaught Place", "SNTL0000101"),
+            ("Delhi", "Saket", "SNTL0000102"),
+            ("Mumbai", "Fort", "SNTL0000201"),
+            ("Bengaluru", "Indiranagar", "SNTL0000301"),
+            ("Pune", "Kothrud", "SNTL0000401"),
+        ]
         return [{"city": c, "branch": b, "ifsc": i} for c, b, i in branches if c.lower() == city.strip().lower()]
 
-    return [get_card_settings, set_card_limit, set_international_usage, request_new_card, request_cheque_book,
-            stop_cheque, list_service_requests, list_bills, pay_bill, get_nominee, set_nominee, get_reward_points,
-            redeem_reward_points, get_interest_certificate, find_branch]
+    return [
+        get_card_settings,
+        set_card_limit,
+        set_international_usage,
+        request_new_card,
+        request_cheque_book,
+        stop_cheque,
+        list_service_requests,
+        list_bills,
+        pay_bill,
+        get_nominee,
+        set_nominee,
+        get_reward_points,
+        redeem_reward_points,
+        get_interest_certificate,
+        find_branch,
+    ]
