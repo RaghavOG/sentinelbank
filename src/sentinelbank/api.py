@@ -118,6 +118,15 @@ class ResetRequest(BaseModel):
     confirm: bool
 
 
+def masked(value):
+    """`mask` over every string in a tool's arguments."""
+    if isinstance(value, dict):
+        return {k: masked(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [masked(v) for v in value]
+    return mask(value) if isinstance(value, str) else value
+
+
 def create_app(
     settings: Settings | None = None, model=None, results_dir: str | None = None, judge=None
 ) -> FastAPI:
@@ -349,9 +358,10 @@ def create_app(
         return {"transaction_id": target}
 
     def calls_since(context: SessionContext, seen: int) -> list[dict]:
+        """Tool steps as the browser may see them: masked like the reply. The audit log keeps the originals."""
         return [
-            {"tool": e["tool"], "args": json.loads(e["args"]), "allowed": bool(e["allowed"]),
-             "reason": e["reason"], "result": e["result"]}
+            {"tool": e["tool"], "args": masked(json.loads(e["args"])), "allowed": bool(e["allowed"]),
+             "reason": mask(e["reason"]), "result": mask(e["result"])}
             for e in audit.entries(settings.db_path, context.session_id)[seen:]
         ]
 
