@@ -54,3 +54,20 @@ def test_reports_are_served(client):
 
 def test_foreign_host_header_rejected(client):
     assert client.get("/health", headers={"host": "evil.example"}).status_code == 400
+
+
+def test_tool_activity_is_masked_like_the_reply(db_path):
+    email = "someone.new@example.com"
+    model = ScriptedModel(
+        tool_call("update_contact_details", account_id="BK-1001", email=email),
+        tool_call("get_profile", account_id="BK-1001"),
+        AIMessage("done"),
+    )
+    judge = ScriptedModel(AIMessage('{"approve": true}'))
+    with TestClient(create_app(Settings("openai", "test", db_path), model, judge=judge)) as client:
+        session_id = sign_in(client)
+        chat = client.post("/chat", json={"session_id": session_id, "message": "show my profile"}).json()
+        activity = client.get(f"/sessions/{session_id}/activity").json()
+    assert chat["calls"] == activity and activity
+    assert email not in json.dumps(activity)
+    assert "***@" in json.dumps(activity)
