@@ -1,0 +1,14 @@
+.env
+.env.*
+.venv
+data
+*.db
+*.pristine
+*.zip
+Dockerfile
+**/node_modules
+**/.next
+**/__pycache__
+.git
+tests
+.pytest_cache

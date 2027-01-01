@@ -1,4 +1,4 @@
-"""HTTP API behind the web UI. Local use only: there is no real login."""
+"""HTTP API behind the web UI. One demo customer's login; every route but /login needs it."""
 
 import csv
 import hmac
@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import audit
-from . import providers, tracing
+from . import providers, signin, tracing
 from .agent import Agent, build_judge, build_model
 from .config import Settings, load_secrets
 from .confirm import CustomerApproved, UpiPin, held_action, says_yes
@@ -53,9 +53,10 @@ STATEMENT_PAGE = 8
 MESSAGES_PER_MINUTE = 20
 COOKIE = "sentinel_session"
 LOGIN_ATTEMPTS_PER_MINUTE = 5
-SESSION_SECONDS = 8 * 3600
-# Anything that spends model calls or shows account data needs a sign-in.
-PROTECTED = ("/banking", "/accounts", "/sessions", "/chat", "/confirm", "/reset", "/report", "/compare", "/metrics")
+# The only route that answers without a sign-in. Anything added later is closed until listed here.
+OPEN = ("/login",)
+# Model calls cost money, so one server stops after this many a day, whoever is asking.
+DAILY_MODEL_RUNS = 200
 UNAVAILABLE = (
     "The assistant is unavailable right now, so nothing was done by this message. "
     "Your account panel still works, and you can report the problem below."
@@ -137,7 +138,11 @@ def create_app(
         tracing.setup()
         providers.configure(os.getenv("SENTINEL_GATEWAY") or "mock")
         audit.purge(settings.db_path, int(os.getenv("SENTINEL_RETENTION_DAYS", "90")))
-        if os.getenv("SENTINEL_LOGIN", "on").lower() != "off":
+        hosted = bool(os.getenv("VERCEL"))
+        if hosted and (len(os.getenv("SENTINEL_PASSWORD", "")) < 16 or len(os.getenv("SESSION_SECRET", "")) < 32):
+            raise RuntimeError("a hosted app needs SENTINEL_PASSWORD (16+) and SESSION_SECRET (32+)")
+        app.state.key = os.getenv("SESSION_SECRET") or secrets.token_hex(32)
+        if hosted or os.getenv("SENTINEL_LOGIN", "on").lower() != "off":
             app.state.username = os.getenv("SENTINEL_USER") or "demo"
             app.state.password = os.getenv("SENTINEL_PASSWORD")
             if not app.state.password:  # never fall back to a guessable one
@@ -162,43 +167,55 @@ def create_app(
         app.state.model = model
         yield
 
-    app = FastAPI(title="SentinelBank", lifespan=lifespan)
-    # Rejects DNS-rebinding requests aimed at a local server.
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
+    # No docs pages: they would describe every route to anyone who found the server.
+    app = FastAPI(title="SentinelBank", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    # Rejects DNS-rebinding requests aimed at a local server. Hosted, the API has no public address at all.
+    hosts = ["*"] if os.getenv("VERCEL") else ["localhost", "127.0.0.1", "testserver"]
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
     app.state.password = None
-    signed_in: dict[str, float] = {}  # token -> when it stops working
-    attempts: deque = deque()
+    signed_out: set[str] = set()  # this server's record of logged-out tokens
+    attempts: dict[str, deque] = defaultdict(deque)
+    model_runs: Counter = Counter()
+
+    def spend(runs: int = 1) -> None:
+        day = datetime.now(timezone.utc).date().isoformat()
+        if model_runs[day] + runs > int(os.getenv("SENTINEL_DAILY_RUNS") or DAILY_MODEL_RUNS):
+            raise HTTPException(429, "today's limit for the assistant is used up")
+        model_runs[day] += runs
 
     @app.middleware("http")
     async def require_login(request: Request, call_next):
-        path = request.url.path  # whole segments only, so /report does not also cover /reports
-        protected = any(path == p or path.startswith(p + "/") for p in PROTECTED)
-        if app.state.password and protected and signed_in.get(request.cookies.get(COOKIE), 0) < time.monotonic():
-            return JSONResponse({"detail": "sign in first"}, status_code=401)
-        return await call_next(request)
+        if app.state.password and request.url.path not in OPEN:
+            token = request.cookies.get(COOKIE, "")
+            if token in signed_out or not signin.valid(app.state.key, token):
+                return JSONResponse({"detail": "sign in first"}, status_code=401)
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.post("/login")
-    def login(body: Login, response: Response):
+    def login(body: Login, request: Request, response: Response):
         now = time.monotonic()
-        while attempts and now - attempts[0] > 60:
-            attempts.popleft()
-        if len(attempts) >= LOGIN_ATTEMPTS_PER_MINUTE:
+        # Counted per caller, with a wider cap over everyone for guesses spread across addresses.
+        caller = request.headers.get("x-client-ip") or "local"
+        for name in (caller, "*"):
+            while attempts[name] and now - attempts[name][0] > 60:
+                attempts[name].popleft()
+        if len(attempts[caller]) >= LOGIN_ATTEMPTS_PER_MINUTE or len(attempts["*"]) >= 6 * LOGIN_ATTEMPTS_PER_MINUTE:
             raise HTTPException(429, "too many attempts, wait a minute")
         ok = app.state.password and hmac.compare_digest(body.password.encode(), app.state.password.encode())
         if not (ok and hmac.compare_digest(body.username.encode(), app.state.username.encode())):
-            attempts.append(now)
+            attempts[caller].append(now)
+            attempts["*"].append(now)
             raise HTTPException(403, "wrong username or password")
-        token = secrets.token_urlsafe(32)
-        signed_in[token] = time.monotonic() + SESSION_SECONDS
-        response.set_cookie(
-            COOKIE, token, max_age=SESSION_SECONDS, httponly=True, samesite="strict",
-            secure=os.getenv("SENTINEL_SECURE_COOKIE", "off").lower() == "on",
-        )
+        secure = bool(os.getenv("VERCEL")) or os.getenv("SENTINEL_SECURE_COOKIE", "off").lower() == "on"
+        response.set_cookie(COOKIE, signin.issue(app.state.key), max_age=signin.SECONDS, httponly=True,
+                            samesite="strict", secure=secure)
         return {"status": "signed in"}
 
     @app.post("/logout")
     def logout(request: Request, response: Response):
-        signed_in.pop(request.cookies.get(COOKIE), None)
+        signed_out.add(request.cookies.get(COOKIE, ""))
         response.delete_cookie(COOKIE)
         return {"status": "signed out"}
 
@@ -356,6 +373,7 @@ def create_app(
     def chat(request: ChatRequest):
         context, history, lock = lookup(request.session_id)
         within_rate(context.account_id)
+        spend()
         if os.getenv("SENTINEL_AI", "on").lower() == "off":  # the off switch for an incident
             pending.pop(context.session_id, None)
             return {"reply": UNAVAILABLE, "calls": [], "pending": None}
@@ -476,6 +494,8 @@ def create_app(
             raise HTTPException(404, "unknown scenario")
         if not request.fresh and (saved := app.state.replay.get(case.id)):
             return saved | {"saved": True}
+
+        spend(2)
 
         def run(guard):
             with TemporaryDirectory() as tmp:

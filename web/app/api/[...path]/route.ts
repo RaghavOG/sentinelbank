@@ -1,0 +1,31 @@
+// The browser only ever talks to this origin. Hosted, this is also the only way to reach the API,
+// which has no public route of its own.
+const base = () => process.env.BACKEND_INTERNAL_URL ?? process.env.API_URL ?? "http://127.0.0.1:8100";
+
+async function forward(request: Request, { params }: { params: Promise<{ path: string[] }> }) {
+  const { path } = await params;
+  if (path.some((part) => part === "." || part === ".." || part.includes("/") || part.includes("\\")))
+    return new Response("Bad path", { status: 400 });
+  const url = new URL(path.map(encodeURIComponent).join("/"), base().replace(/\/?$/, "/"));
+  url.search = new URL(request.url).search;
+  const headers = new Headers();
+  for (const name of ["cookie", "content-type"]) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  // Set by us, so a caller cannot choose the address its login attempts are counted against.
+  headers.set("x-client-ip", request.headers.get("x-real-ip") ?? "local");
+  const body = ["GET", "HEAD"].includes(request.method) ? undefined : await request.text();
+  if (body && body.length > 20_000) return new Response("Too large", { status: 413 });
+  const answer = await fetch(url, { method: request.method, headers, body, cache: "no-store" });
+  const out = new Headers({ "cache-control": "no-store" });
+  for (const name of ["content-type", "content-disposition", "set-cookie"]) {
+    const value = answer.headers.get(name);
+    if (value) out.set(name, value);
+  }
+  return new Response(answer.body, { status: answer.status, headers: out });
+}
+
+export const GET = forward;
+export const POST = forward;
+export const DELETE = forward;

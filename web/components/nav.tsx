@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Bot, BookLock, ChartColumn, CreditCard, FlaskConical, HandCoins, LayoutDashboard, LogIn, LogOut,
+  Bot, BookLock, ChartColumn, CreditCard, FlaskConical, HandCoins, LayoutDashboard, LogOut,
   PiggyBank, ScrollText, ShieldCheck, Swords, Wrench,
 } from "lucide-react";
 import Link from "next/link";
@@ -34,10 +34,10 @@ const GROUPS = [
 
 async function signOut() {
   await fetch("/api/logout", { method: "POST" });
-  window.location.assign("/");
+  window.location.assign("/login");
 }
 
-export function Nav({ signedIn }: { signedIn: boolean }) {
+export function Nav() {
   const path = usePathname();
   return (
     <header className="border-b bg-card/40 lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-60 lg:shrink-0 lg:flex-col lg:border-r lg:border-b-0">
@@ -70,15 +70,9 @@ export function Nav({ signedIn }: { signedIn: boolean }) {
         ))}
       </nav>
       <div className="border-t p-2">
-        {signedIn ? (
-          <button onClick={signOut} className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground">
-            <LogOut className="size-4" /> Log out
-          </button>
-        ) : (
-          <Link href="/" className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground">
-            <LogIn className="size-4" /> Log in
-          </Link>
-        )}
+        <button onClick={signOut} className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground">
+          <LogOut className="size-4" /> Log out
+        </button>
       </div>
     </header>
   );
