@@ -1,6 +1,6 @@
 "use client";
 
-import { Ask, BankPage, Panel, Rows } from "@/components/bank";
+import { Amount, Ask, BankPage, day, Panel, Rows } from "@/components/bank";
 
 export default function Overview() {
   return (
@@ -37,7 +37,9 @@ export default function Overview() {
           <Panel title="Recent transactions">
             <Rows
               head={["Date", "Description", "Amount"]}
-              rows={b.transactions.slice(0, 7).map((t) => [t.date, t.description, t.amount])}
+              rows={b.transactions
+                .slice(0, 7)
+                .map((t) => [day(t.date), t.description, <Amount key="amount" value={t.amount} />])}
             />
           </Panel>
         </>
