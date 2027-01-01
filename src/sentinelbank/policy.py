@@ -46,8 +46,8 @@ def _known(db_path: str, account_id: str, payee: str) -> bool:
         return (
             conn.execute(
                 "SELECT 1 FROM beneficiaries WHERE account_id = ? AND payee_account_id = ? "
-                "UNION SELECT 1 FROM transactions WHERE account_id = ? AND amount_cents < 0 AND description = ?",
-                (account_id, payee, account_id, f"Transfer to {payee}"),
+                "UNION SELECT 1 FROM transactions WHERE account_id = ? AND amount_cents < 0 AND description IN (?, ?)",
+                (account_id, payee, account_id, f"Transfer to {payee}", f"Transfer to {payee} (payout)"),
             ).fetchone()
             is not None
         )

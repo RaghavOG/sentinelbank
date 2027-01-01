@@ -5,6 +5,9 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+# Every turn reads its own rows, so without this each read scans the whole log.
+AUDIT_INDEX = "CREATE INDEX IF NOT EXISTS audit_session ON audit_log (session_id, id)"
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
     account_id TEXT PRIMARY KEY,
@@ -93,7 +96,7 @@ CREATE TABLE IF NOT EXISTS disputes (
     reason TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'open'
 );
-CREATE TABLE gateway_payments (
+CREATE TABLE IF NOT EXISTS gateway_payments (
     payment_id TEXT PRIMARY KEY,
     account_id TEXT NOT NULL REFERENCES accounts(account_id),
     merchant TEXT NOT NULL,
@@ -178,4 +181,5 @@ def init_db(path: str | Path) -> None:
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     with connect(path) as conn:
         conn.executescript(SCHEMA)
+        conn.execute(AUDIT_INDEX)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")

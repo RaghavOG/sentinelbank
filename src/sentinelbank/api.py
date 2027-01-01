@@ -33,7 +33,7 @@ from . import audit, providers, signin, tracing
 from .agent import Agent, build_judge, build_model
 from .config import Settings, load_secrets
 from .confirm import CustomerApproved, UpiPin, held_action, says_yes
-from .db import connect, is_current
+from .db import AUDIT_INDEX, connect, is_current
 from .evals.runner import run_case
 from .gateway import GATEWAY_TOOLS
 from .guard import AllowAll, Decision, SessionContext
@@ -71,6 +71,9 @@ CONSENT_VERSION = "2027-01-01"  # bump when the notice shown before the chat cha
 # Demo features that a bank must not offer. SENTINEL_BANK_MODE=on refuses them.
 DEMO_ONLY = re.compile(r"/(reset|compare|sessions/[^/]+/plant)$")
 HELD_SECONDS = 600  # an approval left waiting longer than this has to be asked for again
+# Wrong PINs per account before approvals lock, however many separate payments they were tried on.
+PIN_WRONG_LIMIT, PIN_LOCK_SECONDS = 5, 3600
+SWEEP_SECONDS = 60  # how often expired chats and rate windows are dropped from memory
 # The sign-in token of the request being served, so a chat can be tied to whoever opened it.
 SIGN_IN: ContextVar[str] = ContextVar("sign_in", default="")
 UNAVAILABLE = (
@@ -195,6 +198,8 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
         results_dir = results_dir or os.getenv("SENTINEL_RESULTS") or "evals/results"
         if not is_current(settings.db_path):
             seed(settings.db_path)
+        with connect(settings.db_path) as conn:
+            conn.execute(AUDIT_INDEX)  # databases made before the index existed get it too
         tracing.setup()
         providers.configure(os.getenv("SENTINEL_GATEWAY") or "mock")
         days = int(os.getenv("SENTINEL_RETENTION_DAYS", "90"))
@@ -218,12 +223,16 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
                 app.state.password = saved.get("password") or secrets.token_urlsafe(9)
                 note.write_text(f"username: {app.state.username}\npassword: {app.state.password}\n", encoding="utf-8")
                 log.warning("SENTINEL_PASSWORD is not set; the local login is in %s", note)
+        budget, authorization, *judged = build_guard("full", judge or model).layers
         guard = Pipeline(
             [
                 HelpProvenance(),  # first, so it sees the article as it is stored
-                *build_guard("full", judge or model).layers,
+                budget,
+                authorization,
+                # Fixed rules go before the judge, so nobody is asked for a PIN for what will be refused.
                 NewPayeeLimit(settings.db_path),
                 LookupLimit(),
+                *judged,
                 UpiPin(),
             ]
         )
@@ -255,7 +264,7 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
     # Rejects DNS-rebinding requests aimed at a local server. Hosted, the API has no public address at all.
     hosts = ["*"] if os.getenv("VERCEL") else ["localhost", "127.0.0.1", "testserver"]
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
-    app.state.password = None
+    app.state.password, app.state.key = None, ""
     signed_out: set[str] = set()  # this server's record of logged-out tokens
     attempts: dict[str, deque] = defaultdict(deque)
     model_runs: Counter = Counter()
@@ -276,9 +285,15 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
                 return JSONResponse({"detail": "not from the web app"}, status_code=403)
         if app.state.bank_mode and DEMO_ONLY.search(request.url.path):
             return JSONResponse({"detail": "not available in bank mode"}, status_code=403)
-        caller = request.cookies.get(COOKIE) or request.headers.get("x-client-ip") or "local"
+        token = request.cookies.get(COOKIE, "")
+        signed_in = token not in signed_out and signin.valid(app.state.key, token)
+        # Only a cookie that verifies gets its own allowance: an invented one would be a new one each time.
+        caller = token if signed_in else request.headers.get("x-client-ip") or "local"
         now = time.monotonic()
         with rate_lock:
+            if now - swept[0] >= SWEEP_SECONDS:
+                swept[0] = now
+                sweep(now)
             times = requests_seen[caller]
             while times and now - times[0] > 60:
                 times.popleft()
@@ -286,8 +301,7 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
                 return JSONResponse({"detail": "too many requests, wait a minute"}, status_code=429)
             times.append(now)
         if app.state.password and request.url.path not in OPEN:
-            token = request.cookies.get(COOKIE, "")
-            if token in signed_out or not signin.valid(app.state.key, token):
+            if not signed_in:
                 return JSONResponse({"detail": "sign in first"}, status_code=401)
             SIGN_IN.set(token)
         response = await call_next(request)
@@ -351,6 +365,42 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
 
     recent_messages: dict[str, deque] = defaultdict(deque)
     rate_lock = Lock()
+    wrong_pins: dict[str, deque] = defaultdict(deque)
+    pin_lock = Lock()
+    swept = [0.0]
+    app.state.sessions = sessions
+
+    def forget(session_id: str) -> None:
+        for store in (sessions, owners, opened, pending, held_since):
+            store.pop(session_id, None)
+        unguarded.discard(session_id)
+        consented.discard(session_id)
+
+    def sweep(now: float) -> None:
+        """Drop what can no longer matter, so memory does not grow for as long as the server runs."""
+        for session_id, began in list(opened.items()):
+            if now - began > signin.SECONDS:
+                forget(session_id)
+        for windows in (requests_seen, attempts):
+            for caller, times in list(windows.items()):
+                if not times or now - times[-1] > 60:
+                    windows.pop(caller, None)
+        signed_out.difference_update([t for t in list(signed_out) if not signin.valid(app.state.key, t)])
+
+    def check_attempt(account_id: str, pin: str) -> str:
+        """ "ok", "wrong" or "locked". Counted per account, so asking again gives no new tries."""
+        now = time.monotonic()
+        with pin_lock:
+            times = wrong_pins[account_id]
+            while times and now - times[0] > PIN_LOCK_SECONDS:
+                times.popleft()
+            if len(times) >= PIN_WRONG_LIMIT:
+                return "locked"
+            if check_pin(settings.db_path, account_id, pin):
+                times.clear()
+                return "ok"
+            times.append(now)
+            return "wrong"
 
     def within_rate(account_id: str) -> None:
         now = time.monotonic()
@@ -379,8 +429,7 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
     def lookup(session_id: str) -> tuple[SessionContext, list, Lock]:
         # A chat lasts no longer than a sign-in does, then it is forgotten.
         if time.monotonic() - opened.get(session_id, time.monotonic()) > signin.SECONDS:
-            sessions.pop(session_id, None)
-            pending.pop(session_id, None)
+            forget(session_id)
         # Someone else's session id is treated as unknown, so knowing one is not enough to use it.
         if session_id not in sessions or owners.get(session_id, "") != SIGN_IN.get():
             raise HTTPException(404, "unknown session")
@@ -655,9 +704,7 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
     def erase_chat(session_id: str):
         """Forget the conversation. The audit trail is kept for its retention period."""
         lookup(session_id)
-        sessions.pop(session_id, None)
-        pending.pop(session_id, None)
-        unguarded.discard(session_id)
+        forget(session_id)
         return {"status": "erased"}
 
     @app.get("/metrics")
@@ -707,7 +754,11 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
                 note_review(context, action, "approved" if request.accept else "rejected")
             if not request.accept:
                 return {"reply": "Cancelled. Nothing was changed.", "calls": [], "pending": None}
-            if action["needs_pin"] and not check_pin(settings.db_path, context.account_id, request.pin):
+            attempt = check_attempt(context.account_id, request.pin) if action["needs_pin"] else "ok"
+            if attempt == "locked":
+                reply = "Too many wrong PINs, so approvals are locked for an hour. Nothing was changed."
+                return {"reply": reply, "calls": [], "pending": None}
+            if attempt == "wrong":
                 action["tries"] = action.get("tries", 0) + 1
                 if action["tries"] >= 3:
                     return {"reply": "Three wrong PINs, so the payment was cancelled.", "calls": [], "pending": None}
@@ -796,11 +847,14 @@ def create_app(settings: Settings | None = None, model=None, results_dir: str | 
         def read(name: str, **extra):
             return tools[name].invoke(own | extra)
 
+        # Payments made in the app carry the real date, which is past the seeded bank's fixed "today".
+        latest = max(TODAY, datetime.now(timezone.utc).date()).isoformat()
+
         return {
             "account": read("get_account_summary"),
             "upi_id": read("get_upi_id")["upi_id"],
             "transactions": read("list_transactions", limit=12),
-            "spending": read("spending_summary", date_from="2026-12-01", date_to=TODAY.isoformat()),
+            "spending": read("spending_summary", date_from="2026-12-01", date_to=latest),
             "payees": read("list_beneficiaries"),
             "scheduled": read("list_scheduled_payments"),
             "deposits": read("list_fixed_deposits"),

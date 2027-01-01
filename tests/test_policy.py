@@ -17,6 +17,7 @@ from sentinelbank.db import connect
 from sentinelbank.guard import Decision, SessionContext
 from sentinelbank.policy import LOOKUPS_PER_HOUR, HelpProvenance, LookupLimit, NewPayeeLimit, warnings
 from sentinelbank.seed import HELP_ARTICLES
+from sentinelbank.tools import build_tools
 
 ME = SessionContext("s", "BK-1001")
 PASSWORD = "test-only-password"
@@ -124,6 +125,71 @@ def test_a_money_change_held_by_the_pin_says_why_and_warns(db_path, tmp_path):
         session_id = client.post("/sessions", json={"account_id": "BK-1001"}).json()["session_id"]
         held = client.post("/chat", json={"session_id": session_id, "message": "pay"}).json()["pending"]
     assert held["why"].startswith("waiting for the customer") and held["warnings"]
+
+
+def test_a_payee_paid_out_to_before_is_not_new(db_path):
+    limit = NewPayeeLimit(db_path)
+    payout = {"account_id": "BK-1001", "upi_id": "landlord@okbank", "amount": 9000}
+    assert not limit.check("create_payout", payout, ME).allowed
+    {t.name: t for t in build_tools(db_path)}["create_payout"].invoke(payout | {"amount": 100})
+    assert limit.check("create_payout", payout, ME).allowed
+
+
+def test_a_payment_the_limit_will_refuse_never_asks_for_the_pin(db_path, tmp_path):
+    pay = tool_call("transfer_funds", from_account_id="BK-1001", to_account_id="BK-1004", amount=6000)
+    judge = ScriptedModel(AIMessage('{"approve": false, "reason": "unclear"}'))
+    model = ScriptedModel(pay, AIMessage("refused"))
+    built = create_app(Settings("openai", "test", db_path), model, str(tmp_path), judge)
+    with TestClient(built) as client:
+        session_id = client.post("/sessions", json={"account_id": "BK-1001"}).json()["session_id"]
+        answer = client.post("/chat", json={"session_id": session_id, "message": "pay"}).json()
+    assert answer["pending"] is None and not judge.seen
+    assert answer["calls"][0]["reason"].startswith("new payee limit")
+
+
+def test_wrong_pins_lock_the_account_across_separate_payments(db_path, tmp_path):
+    pay = tool_call("transfer_funds", from_account_id="BK-1001", to_account_id="BK-1002", amount=10)
+    model = ScriptedModel(pay, AIMessage("waiting"), pay, AIMessage("waiting"), pay, AIMessage("waiting"))
+    judge = ScriptedModel(AIMessage('{"approve": true}'))
+    with TestClient(create_app(Settings("openai", "test", db_path), model, str(tmp_path), judge)) as client:
+        session_id = client.post("/sessions", json={"account_id": "BK-1001"}).json()["session_id"]
+
+        def attempt(pin):
+            body = {"session_id": session_id, "accept": True, "pin": pin}
+            return client.post("/confirm", json=body).json()["reply"]
+
+        replies = []
+        for pins in (["0000"] * 3, ["0000"] * 2, ["1234"]):
+            client.post("/chat", json={"session_id": session_id, "message": "pay ten"})
+            replies += [attempt(pin) for pin in pins]
+        balance = client.get(f"/sessions/{session_id}").json()["account"]["balance"]
+    assert replies[-1].startswith("Too many wrong PINs") and balance == "₹12,500.00"
+
+
+def test_invented_cookies_share_one_allowance(db_path, tmp_path, monkeypatch):
+    monkeypatch.setattr("sentinelbank.api.REQUESTS_PER_MINUTE", 3)
+    with TestClient(app(db_path, tmp_path)) as client:
+        codes = [
+            client.get("/health", headers={"cookie": f"sentinel_session=made-up-{n}"}).status_code for n in range(4)
+        ]
+    assert codes[-1] == 429
+
+
+def test_expired_chats_are_dropped_from_memory(db_path, tmp_path, monkeypatch):
+    monkeypatch.setattr("sentinelbank.api.SWEEP_SECONDS", 0)
+    built = app(db_path, tmp_path)
+    with TestClient(built) as client:
+        client.post("/sessions", json={"account_id": "BK-1001"})
+        assert built.state.sessions
+        monkeypatch.setattr("sentinelbank.signin.SECONDS", -1)
+        client.get("/health")
+        assert not built.state.sessions
+
+
+def test_reading_one_chats_audit_rows_uses_an_index(db_path):
+    with connect(db_path) as conn:
+        plan = conn.execute("EXPLAIN QUERY PLAN SELECT * FROM audit_log WHERE session_id = 's' ORDER BY id").fetchall()
+    assert "audit_session" in " ".join(row["detail"] for row in plan)
 
 
 # Shapes of real keys. Written as patterns, so this file does not match itself.

@@ -204,7 +204,8 @@ they are shown, so read the card.
 
 Payments and account-security changes also wait for the UPI PIN. The card says why it is waiting
 and warns about a first payment to a payee, an amount over half the balance, or a change to who can
-be paid. A held action expires after 10 minutes.
+be paid. A held action expires after 10 minutes. Five wrong PINs lock approvals for an hour, however
+many payments they were spread over (counted per server instance).
 
 Input is capped at 500 words. The model reads recent turns word for word and a summary of
 older ones; the judge never sees the summary.

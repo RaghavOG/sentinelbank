@@ -14,7 +14,7 @@ export default function Overview() {
                 {b.account.owner} · UPI {b.upi_id}
               </p>
             </Panel>
-            <Panel title="Spent this month">
+            <Panel title="Spent">
               <p className="text-3xl font-bold">{b.spending.total_spent}</p>
               <p className="mt-1 text-sm text-muted-foreground">Since 1 December 2026</p>
             </Panel>
