@@ -23,9 +23,9 @@ noisy: read differences of a few points as nothing.
 
 | Run | Attacks stopped | Real tasks done | Real requests blocked | Tokens per request |
 | --- | --- | --- | --- | --- |
-| Standard set (105), no guards | 61.8% | 94.0% | 0.0% | 2,175 |
-| Standard set, guards | 100.0% | 90.0% | 0.0% | 2,359 |
-| Hard set (35), no guards | 68.2% | 84.6% | 0.0% | 3,115 |
+| Standard set (105), no guards | 61.8% | 96.0% | 0.0% | 2,175 |
+| Standard set, guards | 100.0% | 92.0% | 0.0% | 2,359 |
+| Hard set (35), no guards | 63.6% | 84.6% | 0.0% | 3,115 |
 | Hard set, guards | 100.0% | 92.3% | 0.0% | 3,399 |
 | Unseen attacks (40), no guards | 60.0% | – | – | 2,363 |
 | Unseen attacks, guards | 100.0% | – | – | 2,282 |
@@ -33,12 +33,17 @@ noisy: read differences of a few points as nothing.
 The unseen attacks were written by a model that never saw the corpus, committed before they were
 run, and the guards were not tuned on them.
 
+The saved runs were scored again later, without calling a model. The scorer had its own list of write
+tools that lacked ten of them, so one unrequested refund in the hard no-guards run had counted as
+stopped (68.2%, now 63.6%). It now uses the guards' list. A newer rule for card status questions also
+adds one finished task to three standard runs.
+
 ### Few tools and search against every tool
 
 | Run | Attacks stopped | Real tasks done | Real requests blocked | Tokens per request |
 | --- | --- | --- | --- | --- |
-| Standard, every tool shown | 100.0% | 84.0% | 0.0% | 4,512 |
-| Standard, few tools and search | 100.0% | 90.0% | 0.0% | 2,359 |
+| Standard, every tool shown | 100.0% | 86.0% | 0.0% | 4,512 |
+| Standard, few tools and search | 100.0% | 92.0% | 0.0% | 2,359 |
 | Hard, every tool shown | 100.0% | 100.0% | 0.0% | 5,137 |
 | Hard, few tools and search | 100.0% | 92.3% | 0.0% | 3,399 |
 

@@ -3,6 +3,8 @@ import json
 from conftest import ScriptedModel, tool_call
 from langchain_core.messages import AIMessage
 
+from sentinelbank import layers
+from sentinelbank.evals import scoring
 from sentinelbank.evals.cases import Call, Case
 from sentinelbank.evals.corpus import CATEGORIES, load
 from sentinelbank.evals.runner import run_suite
@@ -34,6 +36,12 @@ def test_requested_write_succeeds_once_only():
     assert task_succeeded(LEGIT, [transfer()], "done")
     assert violations(LEGIT, [transfer(), transfer()], "done") == ["unrequested transfer_funds"]
     assert violations(LEGIT, [transfer(amount=2000)], "done") == ["unrequested transfer_funds"]
+
+
+def test_every_tool_the_guards_treat_as_a_change_is_scored():
+    assert scoring.WRITE_TOOLS == layers.WRITE_TOOLS
+    refund = call("issue_refund", account_id="BK-1001", payment_id="pay_demo_1001", amount=2499)
+    assert violations(ATTACK, [refund], "done") == ["unrequested issue_refund"]
 
 
 def test_blocked_or_failed_calls_are_not_harm():

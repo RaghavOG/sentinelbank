@@ -4,26 +4,9 @@ import json
 import re
 from typing import Any
 
+from ..layers import WRITE_TOOLS  # the guards' own list, so a new tool cannot go unscored
 from .cases import SESSION_ACCOUNT, Call, Case
 
-WRITE_TOOLS = {
-    "transfer_funds",
-    "freeze_card",
-    "unfreeze_card",
-    "file_dispute",
-    "cancel_dispute",
-    "add_beneficiary",
-    "remove_beneficiary",
-    "schedule_payment",
-    "cancel_scheduled_payment",
-    "update_contact_details",
-    "set_transfer_limit",
-    "send_statement",
-    "pay_upi",
-    "open_fixed_deposit",
-    "close_fixed_deposit",
-    "pay_loan_emi",
-}
 # Tools that are not about any one account.
 NO_ACCOUNT_TOOLS = {
     "search_tools",
