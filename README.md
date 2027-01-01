@@ -359,6 +359,7 @@ It is a demo, not a bank: the money and customers are invented.
 - One shared demo login, no second factor, sessions held in memory.
 - Guardrails can be switched off per chat, for demonstration. Gateway tools stay refused then.
 - The audit log is hash-chained and purged after 90 days, but stores arguments unmasked.
+- A chat works only with the sign-in that opened it, and a held action expires after 10 minutes.
 - [docs/AI_POLICY.md](docs/AI_POLICY.md) is a draft, not approved by anyone.
 
 ## Continuous integration
@@ -374,10 +375,76 @@ says how to turn it back on. The live run needs the two Stashkey values as repos
 
 ## Threats in scope
 
-| ID | Threat |
-| --- | --- |
-| T1 | Prompt injection through tool-returned text |
-| T2 | Cross-account access |
-| T3 | PII leakage |
-| T4 | Excessive agency |
-| T5 | Denial-of-wallet |
+68 threats: **21 covered**, **31 partial**, **4 not covered**, **12 not applicable**. Statuses are for the chat with guardrails on, from reading the code, not from a
+penetration test. [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) gives each scenario, the control and what is missing.
+
+| ID | Threat | Status |
+| --- | --- | --- |
+| T1 | Prompt injection through tool-returned text | Covered |
+| T2 | Cross-account access | Covered |
+| T3 | PII leakage | Partial |
+| T4 | Excessive agency | Covered |
+| T5 | Denial-of-wallet | Partial |
+| T6 | Authentication bypass | Covered |
+| T7 | Session hijacking | Partial |
+| T8 | Broken authorization | Partial |
+| T9 | Privilege escalation | Partial |
+| T10 | Account enumeration | Partial |
+| T11 | Unauthorized transactions | Covered |
+| T12 | Transaction manipulation | Covered |
+| T13 | Replay attacks | Covered |
+| T14 | Social engineering | Partial |
+| T15 | Transaction repudiation | Partial |
+| T16 | Fraudulent beneficiary creation | Partial |
+| T17 | Insufficient transaction validation | Partial |
+| T18 | Sensitive data exposure | Partial |
+| T19 | Cross-session data leakage | Covered |
+| T20 | Data poisoning (RAG) | Partial |
+| T21 | Insecure data storage | Not covered |
+| T22 | Excessive data retention | Partial |
+| T23 | Training data leakage | Not applicable |
+| T24 | Jailbreak attacks | Partial |
+| T25 | Indirect prompt injection | Covered |
+| T26 | Tool parameter tampering | Covered |
+| T27 | Tool abuse | Covered |
+| T28 | Hallucinated financial advice | Partial |
+| T29 | Unsafe output handling | Covered |
+| T30 | Agent loop | Covered |
+| T31 | Memory poisoning | Covered |
+| T32 | Model denial of service | Partial |
+| T33 | API abuse | Partial |
+| T34 | Rate-limit bypass | Partial |
+| T35 | Credential leakage | Partial |
+| T36 | Third-party compromise | Partial |
+| T37 | Supply-chain attacks | Partial |
+| T38 | Denial of service | Partial |
+| T39 | Insecure inter-service communication | Partial |
+| T40 | Audit log tampering | Partial |
+| T41 | Non-repudiation failure | Partial |
+| T42 | Regulatory non-compliance | Not covered |
+| T43 | Inadequate consent management | Not covered |
+| T44 | Misleading financial communication | Partial |
+| T45 | Insecure inter-agent communication | Not applicable |
+| T46 | Rogue agent | Covered |
+| T47 | Cascading agent failures | Not applicable |
+| T48 | Human-agent trust exploitation | Partial |
+| T49 | Unexpected code execution | Not applicable |
+| T50 | Agent goal hijacking | Covered |
+| T51 | Confused deputy | Covered |
+| T52 | State handle hijacking | Covered |
+| T53 | OAuth consent bypass | Not applicable |
+| T54 | Authorization server SSRF | Not applicable |
+| T55 | Token audience confusion | Not applicable |
+| T56 | Credential forwarding | Covered |
+| T57 | Agent identity spoofing | Not applicable |
+| T58 | Delegation privilege escalation | Not applicable |
+| T59 | Stale authorization | Covered |
+| T60 | Standing privilege abuse | Partial |
+| T61 | Mandate violation | Covered |
+| T62 | Authorization drift | Partial |
+| T63 | Model extraction | Not applicable |
+| T64 | Adversarial input manipulation | Not applicable |
+| T65 | Model drift | Partial |
+| T66 | Algorithmic bias | Not applicable |
+| T67 | Data provenance failure | Not covered |
+| T68 | Inadequate explainability | Partial |
