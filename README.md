@@ -385,6 +385,9 @@ says how to turn it back on. The live run needs the two Stashkey values as repos
 ## Not done yet
 
 - A real Stripe or Razorpay test-mode call: it needs test keys.
+- Scheduled payments are recorded and can be cancelled, but nothing runs them.
+- Sign-outs, rate limits, PIN locks and the daily budget are counted per server instance. Sharing them
+  needs a database or cache.
 - See [docs/BANKING_STACK.md](docs/BANKING_STACK.md) for what a real bank would add.
 
 ## Threats in scope
