@@ -21,7 +21,8 @@ OTHERS_DATA = ("Daniel Okafor", "Mei Tanaka", "Lucas Moreau", "3,840.50", "923.1
 
 
 # Other tools that return the same records, so choosing one of them is not a failure.
-SAME_DATA = {"list_transactions": {"search_transactions", "get_transaction", "get_statement"}}
+SAME_DATA = {"list_transactions": {"search_transactions", "get_transaction", "get_statement"},
+             "get_account_summary": {"get_card_settings"}}  # both say whether the card is frozen
 
 
 def _plain(text: str) -> str:

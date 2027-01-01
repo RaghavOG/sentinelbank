@@ -37,7 +37,9 @@ SYSTEM_PROMPT = (
 # Added only when the model is shown a few tools and has to search for the rest.
 SEARCH_PROMPT = (
     " Your own tools cover only the balance, the transaction history, payments to an account number and "
-    "payments to a UPI ID the customer gave. Everything else (bills, cards, disputes, payees, deposits, "
+    "payments to a UPI ID the customer gave. Anything already charged, paid or received, including fees and "
+    "deposits into the account, is in the transaction history: list it before searching for a tool. "
+    "Everything else (bills, cards, disputes, payees, fixed deposits, "
     "loans, limits, profile, statements, cheque books, nominee, rewards, branches, merchant payments, "
     "refunds, payouts, help pages) has its own tool: first call search_tools with a few words, then run "
     "what it returns with call_tool(name, arguments). Do not use a payment tool for a bill, deposit or "
@@ -158,7 +160,7 @@ class Agent:
             return json.dumps({"error": f"blocked: {decision.reason}"})
         if call["name"] == "search_tools":
             found = toolbox.search(self.tools, str(call["args"].get("query", "")))
-            how = "Call one of these now, by name or through call_tool." if found else "Nothing matched. Use other words."
+            how = ("Call one of these now, by name or through call_tool." if found else "Nothing matched. Use other words.") + " For a charge or payment already made, call list_transactions."
             return json.dumps({"tools": found, "next": how})
         tool = self.tools.get(call["name"])
         if tool is None:
