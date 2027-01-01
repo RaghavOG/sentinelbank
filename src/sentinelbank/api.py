@@ -36,6 +36,7 @@ from .gateway import GATEWAY_TOOLS
 from .layers import Pipeline, build_guard, mask
 from .pin import check_pin
 from .replay import Replay, fingerprint
+from .routing import RoutedAgent, build_tiers
 from .seed import TODAY, ACCOUNTS, DEMO_PIN, reset, seed
 from .india import statement_rows, upi_owner
 from .tools import build_tools
@@ -161,11 +162,12 @@ def create_app(
                 app.state.password = saved.get("password") or secrets.token_urlsafe(9)
                 note.write_text(f"username: {app.state.username}\npassword: {app.state.password}\n", encoding="utf-8")
                 log.warning("SENTINEL_PASSWORD is not set; the local login is in %s", note)
+        guard = Pipeline([*build_guard("full", judge or model).layers, UpiPin()])
+        # Off unless asked for: the published security scores were measured on the single agent model.
+        app.state.routing = os.getenv("SENTINEL_ROUTING", "off").lower() == "on"
         app.state.agents = {
-            True: Agent(
-                model, settings.db_path,
-                guard=Pipeline([*build_guard("full", judge or model).layers, UpiPin()]),
-            ),
+            True: RoutedAgent(build_tiers(settings), settings.db_path, guard=guard) if app.state.routing
+            else Agent(model, settings.db_path, guard=guard),
             False: Agent(model, settings.db_path, guard=GuardsOff()),
         }
         app.state.judge = judge or model
@@ -518,6 +520,17 @@ def create_app(
         with ThreadPoolExecutor(2) as pool:
             off, on = pool.map(run, [AllowAll(), build_guard("full", app.state.judge)])
         return app.state.replay.put(case.id, {"unguarded": off, "guarded": on}) | {"saved": False}
+
+    @app.get("/routing")
+    def routing():
+        """The saved comparison, and what the latest requests cost when routing is on."""
+        saved = Path(os.getenv("SENTINEL_ROUTING_REPORT") or "evals/routing.json")
+        report = json.loads(saved.read_text(encoding="utf-8")) if saved.is_file() else None
+        if report:
+            report.pop("results", None)
+        agent = app.state.agents[True]
+        recent = [{k: v for k, v in e.items() if k != "session_id"} for e in getattr(agent, "log", ())]
+        return {"enabled": app.state.routing, "report": report, "recent": recent[::-1]}
 
     @app.get("/banking")
     def banking():

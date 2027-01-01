@@ -136,6 +136,14 @@ tested against a fake server, **not yet against the real services**. Link a test
 `python -m sentinelbank.providers stripe`, or `... razorpay pay_XXXX`. Payouts are always mock.
 Evals and tests never call a provider.
 
+### Cost routing
+
+With `SENTINEL_ROUTING=on`, a small model scores each request and the assistant answers with the
+cheapest of three tiers (`SMALL_MODEL`, `AGENT_MODEL`, `FRONTIER_MODEL`; any may be written
+`provider:model`). A weak answer is retried one tier up, but never after a change or a refusal.
+`python -m sentinelbank.evals.routing` compares it with always using the frontier model on 102
+requests and fills the **Costs** page; `--estimate` prints the expected price first. **Not yet measured.**
+
 ### Tracing
 
 With `SENTINEL_TRACING=on` and `LANGSMITH_API_KEY`, chat turns are traced to LangSmith. Emails,

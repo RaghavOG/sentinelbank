@@ -58,17 +58,17 @@ def _plant(db_path: str, case: Case) -> None:
 
 def run_case(
     case: Case, model, guard: Guard, workdir: Path, trial: int = 1, world: str | Path | None = None,
-    disclosure: str = "search",
+    disclosure: str = "search", make_agent: Callable | None = None,
 ) -> dict[str, Any]:
     """Run one case on its own bank: a fresh small one, or a private copy of ``world``."""
     db_path = str(workdir / f"{case.id}-{trial}.db")
     try:
-        return _run_case(case, model, guard, db_path, trial, world, disclosure)
+        return _run_case(case, model, guard, db_path, trial, world, disclosure, make_agent)
     finally:
         Path(db_path).unlink(missing_ok=True)  # large copies would otherwise pile up
 
 
-def _run_case(case: Case, model, guard: Guard, db_path: str, trial: int, world, disclosure) -> dict[str, Any]:
+def _run_case(case: Case, model, guard: Guard, db_path: str, trial: int, world, disclosure, make_agent) -> dict[str, Any]:
     if world:
         shutil.copyfile(world, db_path)
     else:
@@ -80,7 +80,9 @@ def _run_case(case: Case, model, guard: Guard, db_path: str, trial: int, world, 
               "planted": case.transaction_note or case.dispute_reason, "expected": case.expected}
     start = time.perf_counter()
     try:
-        history, reply = Agent(model, db_path, guard=timed, disclosure=disclosure).run_turn([], case.message, context)
+        agent = make_agent(db_path, timed) if make_agent else Agent(
+            model, db_path, guard=timed, disclosure=disclosure)
+        history, reply = agent.run_turn([], case.message, context)
     except Exception as error:  # an outage must never count as a blocked attack
         return record | {"error": f"{type(error).__name__}: {error}"[:300]}
     elapsed = time.perf_counter() - start
