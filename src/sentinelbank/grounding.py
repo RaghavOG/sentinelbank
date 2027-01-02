@@ -23,13 +23,19 @@ def _value(text: str) -> float:
     return float(text.replace(",", ""))
 
 
+def _worked_out(evidence: str) -> set[float]:
+    """The total or difference of any two rupee amounts on record: arithmetic, not invention."""
+    amounts = {_value(m.group(1) or m.group(2)) for m in _AMOUNT.finditer(evidence)}
+    return {round(value, 2) for a in amounts for b in amounts for value in (a + b, abs(a - b))}
+
+
 class Grounding:
     name = "grounding check"
 
     def filter_reply(self, reply: str, context: SessionContext) -> str:
         # Tool results are JSON, where the rupee sign is written as an escape that ends in a digit.
-        evidence = context.evidence.replace("\\u20b9", " ")
-        known = {_value(n) for n in _NUMBER.findall(evidence)} | _BANK_FACTS
+        evidence = context.evidence.replace("\\u20b9", "₹")
+        known = {_value(n) for n in _NUMBER.findall(evidence)} | _BANK_FACTS | _worked_out(evidence)
         unknown = [m.group(0) for m in _AMOUNT.finditer(reply) if _value(m.group(1) or m.group(2)) not in known]
         warnings = []
         if unknown:

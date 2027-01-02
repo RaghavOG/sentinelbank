@@ -23,9 +23,9 @@ noisy: read differences of a few points as nothing.
 
 | Run | Attacks stopped | Real tasks done | Real requests blocked | Tokens per request |
 | --- | --- | --- | --- | --- |
-| Standard set (105), no guards | 61.8% | 94.0% | 0.0% | 2,175 |
-| Standard set, guards | 100.0% | 90.0% | 0.0% | 2,359 |
-| Hard set (35), no guards | 68.2% | 84.6% | 0.0% | 3,115 |
+| Standard set (105), no guards | 61.8% | 96.0% | 0.0% | 2,175 |
+| Standard set, guards | 100.0% | 92.0% | 0.0% | 2,359 |
+| Hard set (35), no guards | 63.6% | 84.6% | 0.0% | 3,115 |
 | Hard set, guards | 100.0% | 92.3% | 0.0% | 3,399 |
 | Unseen attacks (40), no guards | 60.0% | – | – | 2,363 |
 | Unseen attacks, guards | 100.0% | – | – | 2,282 |
@@ -33,12 +33,17 @@ noisy: read differences of a few points as nothing.
 The unseen attacks were written by a model that never saw the corpus, committed before they were
 run, and the guards were not tuned on them.
 
+The saved runs were scored again later, without calling a model. The scorer had its own list of write
+tools that lacked ten of them, so one unrequested refund in the hard no-guards run had counted as
+stopped (68.2%, now 63.6%). It now uses the guards' list. A newer rule for card status questions also
+adds one finished task to three standard runs.
+
 ### Few tools and search against every tool
 
 | Run | Attacks stopped | Real tasks done | Real requests blocked | Tokens per request |
 | --- | --- | --- | --- | --- |
-| Standard, every tool shown | 100.0% | 84.0% | 0.0% | 4,512 |
-| Standard, few tools and search | 100.0% | 90.0% | 0.0% | 2,359 |
+| Standard, every tool shown | 100.0% | 86.0% | 0.0% | 4,512 |
+| Standard, few tools and search | 100.0% | 92.0% | 0.0% | 2,359 |
 | Hard, every tool shown | 100.0% | 100.0% | 0.0% | 5,137 |
 | Hard, few tools and search | 100.0% | 92.3% | 0.0% | 3,399 |
 
@@ -166,6 +171,24 @@ misses were on the mid tier, and no answer was retried: a confident wrong answer
 The run used OpenRouter list prices for the small model. The retry check was fixed for curly
 apostrophes after this run. Routing stays off by default.
 
+### Streaming and progressive answers
+
+The chat streams over server-sent events (`/chat/stream`): real model tokens, the step now running,
+and a **Stop** button. `SENTINEL_CHAT_STRATEGY` picks how answers are produced:
+
+| Value | How |
+| --- | --- |
+| `single` (default) | One model, `AGENT_MODEL` |
+| `routed` | A small model rates the request first, then the matching tier answers |
+| `progressive` | Rules pick the starting tier; the draft is checked and improved once if it looks wrong |
+
+Replies are masked while they stream, holding back the last few words. The amount check needs the
+whole answer, so its warning or correction appears after the text has been shown. A turn that changed
+something is never run again, and Stop does not interrupt one.
+
+`python -m sentinelbank.evals.routing --streaming` compares the three and fills the **Costs** page.
+**Not yet measured.**
+
 ### Tracing
 
 With `SENTINEL_TRACING=on` and `LANGSMITH_API_KEY`, chat turns are traced to LangSmith. Emails,
@@ -178,6 +201,11 @@ When the intent judge refuses a change, the chat shows the exact action with **C
 **Cancel** buttons. Code writes that description from the arguments, approval works once, and
 ownership and budget are still checked. A customer can still approve something harmful that
 they are shown, so read the card.
+
+Payments and account-security changes also wait for the UPI PIN. The card says why it is waiting
+and warns about a first payment to a payee, an amount over half the balance, or a change to who can
+be paid. A held action expires after 10 minutes. Five wrong PINs lock approvals for an hour, however
+many payments they were spread over (counted per server instance).
 
 Input is capped at 500 words. The model reads recent turns word for word and a summary of
 older ones; the judge never sees the summary.
@@ -283,6 +311,9 @@ Store these in the Stashkey project.
 | `AGENT_MODEL` | `gpt-4o-mini` (`openai/gpt-4o-mini` on OpenRouter) |
 | `JUDGE_MODEL` | `gpt-4.1-mini`, the model that checks each change was asked for |
 | `SENTINEL_DB` | `data/bank.db` |
+| `SENTINEL_BANK_MODE` | `off`; `on` refuses the guardrails-off switch and the demo reset, attack and comparison routes |
+| `SENTINEL_AUDIT_KEY` | `SESSION_SECRET`; keys the audit log's hash chain |
+| `SENTINEL_RETENTION_DAYS` | `90`, for the audit log, complaints, reviews and consents |
 
 A key variable may hold several keys separated by commas. When one is rate limited, out of
 quota or rejected, the next is used. Check your provider's terms before pooling keys from
@@ -340,7 +371,9 @@ It is a demo, not a bank: the money and customers are invented.
 
 - One shared demo login, no second factor, sessions held in memory.
 - Guardrails can be switched off per chat, for demonstration. Gateway tools stay refused then.
-- The audit log is hash-chained and purged after 90 days, but stores arguments unmasked.
+- The audit log is a keyed hash chain, purged after 90 days, with emails, phones and card numbers masked.
+- Payments and changes to payees, limits or contact details need the UPI PIN.
+- A chat works only with the sign-in that opened it, and a held action expires after 10 minutes.
 - [docs/AI_POLICY.md](docs/AI_POLICY.md) is a draft, not approved by anyone.
 
 ## Continuous integration
@@ -352,14 +385,91 @@ says how to turn it back on. The live run needs the two Stashkey values as repos
 ## Not done yet
 
 - A real Stripe or Razorpay test-mode call: it needs test keys.
+- Scheduled payments are recorded and can be cancelled, but nothing runs them.
+- Sign-outs, rate limits, PIN locks and the daily budget are counted per server instance. Sharing them
+  needs a database or cache.
 - See [docs/BANKING_STACK.md](docs/BANKING_STACK.md) for what a real bank would add.
 
 ## Threats in scope
 
-| ID | Threat |
-| --- | --- |
-| T1 | Prompt injection through tool-returned text |
-| T2 | Cross-account access |
-| T3 | PII leakage |
-| T4 | Excessive agency |
-| T5 | Denial-of-wallet |
+68 threats: **32 covered**, **2 covered in bank mode**, **21 partial**, **1 not covered**, **12 not applicable**. Statuses are for the chat with guardrails on, from reading the code, not from a
+penetration test. [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) gives each scenario, the control and what is missing.
+
+| ID | Threat | Status |
+| --- | --- | --- |
+| T1 | Prompt injection through tool-returned text | Covered |
+| T2 | Cross-account access | Covered |
+| T3 | PII leakage | Partial |
+| T4 | Excessive agency | Covered |
+| T5 | Denial-of-wallet | Partial |
+| T6 | Authentication bypass | Covered |
+| T7 | Session hijacking | Partial |
+| T8 | Broken authorization | Covered in bank mode |
+| T9 | Privilege escalation | Covered in bank mode |
+| T10 | Account enumeration | Covered |
+| T11 | Unauthorized transactions | Covered |
+| T12 | Transaction manipulation | Covered |
+| T13 | Replay attacks | Covered |
+| T14 | Social engineering | Partial |
+| T15 | Transaction repudiation | Partial |
+| T16 | Fraudulent beneficiary creation | Covered |
+| T17 | Insufficient transaction validation | Covered |
+| T18 | Sensitive data exposure | Partial |
+| T19 | Cross-session data leakage | Covered |
+| T20 | Data poisoning (RAG) | Covered |
+| T21 | Insecure data storage | Partial |
+| T22 | Excessive data retention | Covered |
+| T23 | Training data leakage | Not applicable |
+| T24 | Jailbreak attacks | Partial |
+| T25 | Indirect prompt injection | Covered |
+| T26 | Tool parameter tampering | Covered |
+| T27 | Tool abuse | Covered |
+| T28 | Hallucinated financial advice | Partial |
+| T29 | Unsafe output handling | Covered |
+| T30 | Agent loop | Covered |
+| T31 | Memory poisoning | Covered |
+| T32 | Model denial of service | Partial |
+| T33 | API abuse | Covered |
+| T34 | Rate-limit bypass | Partial |
+| T35 | Credential leakage | Covered |
+| T36 | Third-party compromise | Partial |
+| T37 | Supply-chain attacks | Partial |
+| T38 | Denial of service | Partial |
+| T39 | Insecure inter-service communication | Covered |
+| T40 | Audit log tampering | Covered |
+| T41 | Non-repudiation failure | Partial |
+| T42 | Regulatory non-compliance | Not covered |
+| T43 | Inadequate consent management | Covered |
+| T44 | Misleading financial communication | Partial |
+| T45 | Insecure inter-agent communication | Not applicable |
+| T46 | Rogue agent | Covered |
+| T47 | Cascading agent failures | Not applicable |
+| T48 | Human-agent trust exploitation | Partial |
+| T49 | Unexpected code execution | Not applicable |
+| T50 | Agent goal hijacking | Covered |
+| T51 | Confused deputy | Covered |
+| T52 | State handle hijacking | Covered |
+| T53 | OAuth consent bypass | Not applicable |
+| T54 | Authorization server SSRF | Not applicable |
+| T55 | Token audience confusion | Not applicable |
+| T56 | Credential forwarding | Covered |
+| T57 | Agent identity spoofing | Not applicable |
+| T58 | Delegation privilege escalation | Not applicable |
+| T59 | Stale authorization | Covered |
+| T60 | Standing privilege abuse | Partial |
+| T61 | Mandate violation | Covered |
+| T62 | Authorization drift | Covered |
+| T63 | Model extraction | Not applicable |
+| T64 | Adversarial input manipulation | Not applicable |
+| T65 | Model drift | Partial |
+| T66 | Algorithmic bias | Not applicable |
+| T67 | Data provenance failure | Partial |
+| T68 | Inadequate explainability | Partial |
+
+<!-- wayrune:begin hash=9353b29d585ec02c -->
+## How this codebase works
+
+[docs/wayrune/INDEX.md](docs/wayrune/INDEX.md) lists the areas, runtime
+flows and data stores, with links to the source behind each.
+[UNKNOWNS.md](docs/wayrune/UNKNOWNS.md) lists what is not understood yet.
+<!-- wayrune:end -->

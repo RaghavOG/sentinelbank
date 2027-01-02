@@ -4,6 +4,7 @@ COPY pyproject.toml README.md requirements.lock ./
 RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 COPY src ./src
 COPY evals/results ./evals/results
+COPY evals/history.json evals/routing.json ./evals/
 RUN pip install --no-cache-dir --no-deps . && useradd --create-home app && mkdir data && chown app data
 USER app
 ENV SENTINEL_DB=/app/data/bank.db

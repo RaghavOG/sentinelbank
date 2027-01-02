@@ -1,0 +1,97 @@
+{
+  "units": [
+    {
+      "id": "agent",
+      "title": "Agent loop, model providers and streaming",
+      "globs": [
+        "src/sentinelbank/__init__.py",
+        "src/sentinelbank/{agent,routing,progressive,providers,rotation,streaming,tracing,config,replay,toolbox}.py",
+        "tests/test_{agent,providers,routing,streaming,toolbox,seed_config}.py"
+      ]
+    },
+    {
+      "id": "guardrails",
+      "title": "Guard layers, approvals and audit",
+      "globs": [
+        "src/sentinelbank/{guard,layers,policy,grounding,confirm,pin,audit}.py",
+        "tests/test_{guard,layers,policy,grounding,confirm,audit,limits,review}.py"
+      ]
+    },
+    {
+      "id": "bank",
+      "title": "Mock bank data and tools",
+      "globs": [
+        "src/sentinelbank/{db,tools,gateway,india,seed,generate}.py",
+        "tests/test_{tools,gateway,india,world}.py"
+      ]
+    },
+    {
+      "id": "api",
+      "title": "HTTP API and sign-in",
+      "globs": [
+        "src/sentinelbank/{api,signin,services,scenarios}.py",
+        "app.py",
+        "tests/conftest.py",
+        "tests/test_{api,login,services}.py"
+      ]
+    },
+    {
+      "id": "evals",
+      "title": "Evaluation harness and release gate",
+      "globs": [
+        "src/sentinelbank/evals/**",
+        "src/sentinelbank/gate.py",
+        "evals/*.sh",
+        "evals/*.json",
+        "tests/test_{evals,release}.py"
+      ]
+    },
+    {
+      "id": "web",
+      "title": "Web app",
+      "globs": [
+        "web/app/**",
+        "web/components/**",
+        "web/lib/**",
+        "web/proxy.ts",
+        "web/next.config.ts"
+      ]
+    }
+  ],
+  "accounted": [
+    {
+      "globs": [
+        "evals/results/**",
+        "web/package-lock.json",
+        "requirements.lock"
+      ],
+      "reason": "generated",
+      "note": "Saved eval runs and lock files"
+    },
+    {
+      "globs": [
+        ".dockerignore",
+        ".env.example",
+        ".gitattributes",
+        ".gitignore",
+        ".vercelignore",
+        ".github/**",
+        "Dockerfile",
+        "README.md",
+        "pyproject.toml",
+        "vercel.json",
+        "docs/**",
+        "web/.gitignore",
+        "web/.prettierignore",
+        "web/.prettierrc.json",
+        "web/components.json",
+        "web/package.json",
+        "web/postcss.config.mjs",
+        "web/tsconfig.json",
+        "web/public/**"
+      ],
+      "reason": "shared",
+      "note": "Root and web configuration, documentation and static assets"
+    }
+  ]
+}

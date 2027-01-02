@@ -3,7 +3,7 @@
 This module holds the interface and the authorization layer; layers.py has the rest.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 
@@ -15,6 +15,10 @@ class SessionContext:
     payees: str = ""  # their saved payees, for the intent judge
     evidence: str = ""  # tool results and customer words, to check the reply against
     acted: bool = False  # whether any change really happened in this chat
+    # The chat app sets these. `calls` collects this turn's tool calls as the model made them,
+    # and `redact` keeps personal details out of the stored audit log.
+    calls: list | None = field(default=None, compare=False)
+    redact: bool = False
 
 
 @dataclass(frozen=True)
