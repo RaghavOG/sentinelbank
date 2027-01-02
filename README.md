@@ -10,9 +10,10 @@ and after that layer is added.
 
 [![Watch the demo video](docs/video-thumb.jpg)](https://bank-chatbot-two.vercel.app/demo.mp4)
 
-[Watch the video](https://bank-chatbot-two.vercel.app/demo.mp4) (2.5 minutes, no sign-in needed), or
-[download it in full quality](https://github.com/RaghavOG/sentinelbank/releases/download/demo-video/sentinelBank-video.mp4) (56 MB). It was recorded earlier and does not
-show the newer changes, such as cost routing and masked tool activity.
+[Watch the video](https://bank-chatbot-two.vercel.app/demo.mp4) (4 minutes, no sign-in needed), or
+[download it in full quality](https://github.com/RaghavOG/sentinelbank/releases/download/demo-video/sentinelBank-video-full.mp4) (81 MB). It covers the guard layers, tool
+search, cost routing, streaming, the scores and the threat list. Its screens were recorded before the
+scores below were corrected, so a few figures in it are older.
 
 ## Results
 

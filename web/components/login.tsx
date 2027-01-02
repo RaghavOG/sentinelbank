@@ -73,7 +73,7 @@ export function Login({ onDone }: { onDone: () => void }) {
           href="/demo.mp4"
           className="inline-flex items-center gap-2 text-sm font-medium text-primary underline-offset-4 hover:underline"
         >
-          <PlayCircle className="size-4" /> Watch the 2½ minute demo, no sign-in needed
+          <PlayCircle className="size-4" /> Watch the 4 minute demo, no sign-in needed
         </a>
       </Rise>
 
