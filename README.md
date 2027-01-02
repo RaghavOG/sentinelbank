@@ -465,3 +465,11 @@ penetration test. [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) gives each scenar
 | T66 | Algorithmic bias | Not applicable |
 | T67 | Data provenance failure | Partial |
 | T68 | Inadequate explainability | Partial |
+
+<!-- wayrune:begin hash=9353b29d585ec02c -->
+## How this codebase works
+
+[docs/wayrune/INDEX.md](docs/wayrune/INDEX.md) lists the areas, runtime
+flows and data stores, with links to the source behind each.
+[UNKNOWNS.md](docs/wayrune/UNKNOWNS.md) lists what is not understood yet.
+<!-- wayrune:end -->

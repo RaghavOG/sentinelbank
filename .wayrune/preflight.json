@@ -1,0 +1,35 @@
+{
+  "commit": "87d5a0f7c97b34368a89486a0763b68c7a13d67d",
+  "files": 152,
+  "excluded": {},
+  "secret_files": [],
+  "languages": {
+    "Python": 65,
+    "TypeScript": 44,
+    "Shell": 2,
+    "CSS": 1,
+    "JavaScript": 1
+  },
+  "manifests": [
+    {
+      "file": "pyproject.toml",
+      "manager": "python",
+      "commands": {
+        "test": "python -m pytest"
+      }
+    },
+    {
+      "file": "web/package.json",
+      "manager": "npm",
+      "commands": {
+        "build": "npm run build"
+      }
+    }
+  ],
+  "commands": {
+    "test": {
+      "command": "python -m pytest",
+      "from": "pyproject.toml"
+    }
+  }
+}
